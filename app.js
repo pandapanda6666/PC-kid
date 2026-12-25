@@ -184,7 +184,6 @@ function renderResults() {
   $('people').textContent = people ? `已經有 ${people} 個人填寫。` : '還沒有人填寫，來當第一個吧！';
   const list = $('ranking');
   list.replaceChildren();
-  if (!options.length) list.append(el('li', { className: 'empty' }, el('img', { src: 'mascot.svg', alt: '', width: 84, height: 100 })));
   for (const o of options.slice(0, 10)) {
     const y = el('span', { className: 'y' }), m = el('span', { className: 'm' });
     y.style.width = `${o.yes / people * 100}%`; m.style.width = `${o.maybe / people * 100}%`;

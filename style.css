@@ -2,10 +2,10 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.6 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif}
-.hero{position:relative;overflow:hidden;background:linear-gradient(var(--ground),var(--ground)) bottom/100% 8px no-repeat,linear-gradient(#10263d,#2c5c86 70%,#6f9fc0);color:#fff}
+.hero{position:relative;overflow:hidden;background:#263f70;color:#fff;min-height:clamp(440px,36vw,600px)}
 .top{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 20px;background:#0c1f33}
-.hero-text{position:relative;z-index:2;max-width:860px;margin:0 auto;padding:64px 16px 0;text-align:center}
-.scene{display:block;width:100%;height:max(17vw,clamp(230px,27vw,340px));object-fit:cover;object-position:50% 100%;margin-top:-54px}
+.hero-text{position:relative;z-index:2;max-width:860px;margin:0 auto;padding:44px 16px 0;text-align:center;text-shadow:0 1px 12px #101c3a99}
+.scene{position:absolute;inset:0 0 -1px;width:100%;height:calc(100% + 1px);object-fit:cover;object-position:50% 100%}
 .snow i{position:absolute;top:-10px;z-index:1;border-radius:50%;background:#fff;opacity:.8;animation:fall linear infinite}
 @keyframes fall{to{transform:translate(50px,640px)}}
 .confetti{position:fixed;z-index:20;width:9px;height:14px;border-radius:2px;pointer-events:none}
@@ -25,7 +25,7 @@ button:hover:not(:disabled){background:#dce8ec}
 button:disabled{opacity:.55;cursor:default}
 button.primary{background:var(--ink);color:#fff}
 button.primary:hover:not(:disabled){background:#25496c}
-button.sun{background:var(--sun);border-color:var(--sun);font-size:18px;padding:10px 26px;box-shadow:0 4px 0 #b98a14}
+button.sun{text-shadow:none;background:var(--sun);border-color:var(--sun);font-size:18px;padding:10px 26px;box-shadow:0 4px 0 #b98a14}
 button.sun:hover{background:#ffe08a}
 button.sun:active{transform:translateY(3px);box-shadow:0 1px 0 #b98a14}
 button.danger{border-color:var(--bad);color:var(--bad)}
@@ -59,7 +59,6 @@ input:not([type=checkbox]),textarea{display:block;width:100%;font:inherit;color:
 .bar{display:flex;height:10px;border-radius:5px;background:#dde6ea;overflow:hidden;margin-top:8px}
 .bar span{animation:grow .7s ease-out}
 @keyframes grow{from{width:0}}
-.ranking .empty{background:none;text-align:center}
 .bar .y{background:var(--yes)}.bar .m{background:var(--sun)}
 .names-list{margin:8px 0 0;font-size:15px;color:var(--soft);overflow-wrap:anywhere}
 .ranking button{margin-top:10px;min-height:38px;padding:4px 14px}
@@ -89,4 +88,3 @@ dialog[open]{animation:pop .22s ease-out}
 footer{text-align:center;color:var(--soft);padding:20px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:520px){main{padding-inline:10px}.week{gap:3px}.day{padding:2px}.slot{font-size:13px}}
-@media(max-width:520px){.scene{margin-top:-26px}}
