@@ -4,38 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PC kid 小志工聚會時間票選</title>
-<meta name="description" content="小志工寒假聚會：登入後填寫你哪幾天有空。">
+<meta name="description" content="小志工寒假聚會：填寫你哪幾天幾點有空。">
 <meta name="robots" content="noindex">
 <meta property="og:site_name" content="PC kid">
 <meta property="og:title" content="PC kid 小志工聚會時間票選">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='5' width='26' height='24' rx='4' fill='%2317324d'/%3E%3Cpath d='M9 18l5 5 9-10' fill='none' stroke='%23ffd35c' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="logo.svg">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="hero">
 <div id="snow" class="snow" aria-hidden="true"></div>
 <header class="top">
-  <span class="brand">PC kid</span>
+  <span class="brand"><img src="logo.svg" alt="" width="34" height="34">PC kid</span>
   <div id="account" class="account" hidden>
     <span id="who"></span>
+    <button id="login" class="link" type="button" hidden>登入</button>
     <button id="logout" class="link" type="button">登出</button>
   </div>
 </header>
 <div class="hero-text">
   <h1 id="title">小志工寒假聚會</h1>
-  <p id="lead" class="lead">登入後，選出你有空的時間。</p>
-  <button id="login" class="sun" type="button">用官網帳號登入</button>
+  <p id="lead" class="lead">選出你有空的時間。</p>
 </div>
 <img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈，雪地上有鹿、狐狸和野兔">
 <img class="scene" src="lights.svg" alt="">
-<img class="scene" src="animals.svg" alt="">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="animals-still.svg"><img class="scene" src="animals.svg" alt=""></picture>
 </div>
 <main>
   <p id="message" class="message" role="status" hidden></p>
 
-  <section id="gate">
-    <p class="hint">還沒有帳號的話，在登入頁就可以註冊。</p>
-  </section>
+  <button id="retry" type="button" hidden>重新連線</button>
 
   <div id="app" hidden>
     <section id="final" class="final" hidden></section>
@@ -43,8 +41,15 @@
     <section id="fill">
       <h2>我什麼時候有空</h2>
       <div class="card">
-        <div id="entry">
-          <div class="days-head"><span class="step">日期（可以選很多天）</span><button id="allDays" class="link" type="button">全選</button></div>
+        <div id="guestBox" class="guest">
+          <label class="field" for="guestName">你的名字（只有管理員看得到）</label>
+          <input id="guestName" maxlength="20" autocomplete="nickname">
+          <p class="hint">不用登入就能填。訪客的填寫只能用這台裝置修改；登入後可以在其他裝置修改。</p>
+        </div>
+        <p id="rangeHint" class="hint"></p>
+        <details id="entry">
+          <summary>一次套用到很多天</summary>
+          <div class="days-head"><span class="step">要套用的日期</span><button id="allDays" class="link" type="button">全選</button></div>
           <div id="days" class="days"></div>
           <div class="times">
             <label class="field">開始<input id="from" class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="09:30"></label>
@@ -53,10 +58,9 @@
               <button type="button" class="brush yes" data-brush="yes" aria-pressed="true">有空</button>
               <button type="button" class="brush maybe" data-brush="maybe" aria-pressed="false">可能有空</button>
             </div>
-            <button id="add" class="primary" type="button">加入</button>
+            <button id="add" class="primary" type="button">套用</button>
           </div>
-          <p id="rangeHint" class="hint"></p>
-        </div>
+        </details>
         <p id="timeError" class="message bad" role="alert" hidden></p>
         <div id="slots" class="slots"></div>
       <label class="field" for="note">想補充的話（只有管理員看得到）</label>

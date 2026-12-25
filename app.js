@@ -5,6 +5,7 @@ const SERVER_URL_FILES = [
   'https://pandapanda6666.github.io/login-hub/server_url.txt'
 ];
 const TOKEN_KEY = 'panda_session_token';
+const GUEST_KEY = 'pckid_guest';
 const NONCE_KEY = 'pckid_login_nonce';
 const STATE_NAMES = { yes: '有空', maybe: '可能' };
 const WEEK = ['日', '一', '二', '三', '四', '五', '六'];
@@ -92,6 +93,16 @@ function goLogin() {
   location.href = `${LOGIN_HUB}?require=1&redirect=${encodeURIComponent(`${location.origin}${location.pathname}?s=${nonce}`)}`;
 }
 
+// 沒登入時的身分：只存在這台裝置的隨機憑證
+function guestToken() {
+  let t = localStorage.getItem(GUEST_KEY);
+  if (!/^guest:[0-9a-f]{32}$/.test(t || '')) {
+    t = `guest:${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    localStorage.setItem(GUEST_KEY, t);
+  }
+  return t;
+}
+
 async function findServer() {
   if (LOCAL) return 'http://127.0.0.1:48990';
   for (const file of SERVER_URL_FILES) {
@@ -105,24 +116,24 @@ async function findServer() {
   throw new Error('找不到伺服器，可能還沒開機，請稍後再試。');
 }
 async function api(path, body) {
+  const session = localStorage.getItem(TOKEN_KEY);
   let r, data;
   try {
     r = await fetch(`${server}/api/pckid/${path}`, {
       method: body ? 'POST' : 'GET',
-      headers: Object.assign({ 'X-Session-Token': localStorage.getItem(TOKEN_KEY) || '', 'ngrok-skip-browser-warning': '1' },
+      headers: Object.assign({ 'X-Session-Token': session || guestToken(), 'ngrok-skip-browser-warning': '1' },
         body ? { 'Content-Type': 'application/json' } : {}),
       body: body ? JSON.stringify(body) : undefined
     });
     data = await r.json();
   } catch (e) { throw new Error('連不上伺服器，請稍後再試。'); }
-  if (r.status === 401) { localStorage.removeItem(TOKEN_KEY); showGate(); }
+  if (r.status === 401 && session) {
+    localStorage.removeItem(TOKEN_KEY);
+    if (path === 'state') { say('登入已經過期，現在是訪客模式。'); return api(path); }
+    throw new Error('登入已經過期。請重新登入，或再按一次用訪客身分儲存。');
+  }
   if (!r.ok || !data.success) throw new Error(data.msg || '操作失敗，請再試一次。');
   return data;
-}
-
-function showGate() {
-  state = null;
-  $('app').hidden = true; $('account').hidden = true; $('gate').hidden = false; $('login').hidden = false;
 }
 
 function allDates() {
@@ -165,7 +176,7 @@ function putSlot(n) {
 }
 function addChosen() {
   const from = readTime($('from').value), to = readTime($('to').value);
-  const problem = chosen.size ? rangeProblem(from, to) : '請先選日期。';
+  const problem = chosen.size ? rangeProblem(from, to) : '請先選要套用的日期。';
   warn(problem);
   if (problem) return false;
   for (const date of chosen) putSlot({ date, from, to, state: pickState });
@@ -190,6 +201,7 @@ function renderDays() {
 function timeInput(x, field) {
   const input = el('input', { className: 'time', inputMode: 'numeric', autocomplete: 'off', maxLength: 5, value: hm(x[field]), disabled: !state.open,
     ariaLabel: `${niceDate(x.date)}${field === 'from' ? '開始' : '結束'}時間` });
+  input.dataset[field] = x[field];
   input.onfocus = () => input.select();
   input.onchange = () => {
     const next = { ...x, [field]: readTime(input.value) };
@@ -201,24 +213,45 @@ function timeInput(x, field) {
   };
   return input;
 }
+// 這一天還空著的時間；優先接在最後一段後面
+function freeGap(d) {
+  const day = slots.filter((x) => x.date === d).sort((a, b) => a.from - b.from), gaps = [];
+  let at = state.settings.from;
+  for (const x of day) { if (x.from > at) gaps.push([at, x.from]); at = x.to; }
+  if (at < state.settings.to) gaps.push([at, state.settings.to]);
+  return gaps.pop();
+}
+function slotRow(x) {
+  const kind = el('button', { type: 'button', className: `kind ${x.state}`, textContent: STATE_NAMES[x.state], title: '按一下切換', disabled: !state.open, onclick: () => {
+    x.state = x.state === 'yes' ? 'maybe' : 'yes';
+    kind.className = `kind ${x.state}`; kind.textContent = STATE_NAMES[x.state]; markDirty();
+  } });
+  return el('div', { className: 'slot' }, timeInput(x, 'from'), '–', timeInput(x, 'to'), kind,
+    el('button', { type: 'button', className: 'remove', textContent: '刪除', disabled: !state.open, ariaLabel: `刪除${niceOption(x)}`, onclick: () => { slots = slots.filter((o) => o !== x); markDirty(); renderSlots(); } }));
+}
+// 每一天一列，各自設定
 function renderSlots() {
-  const days = byDay(slots);
-  $('slots').replaceChildren(...(days.length ? [el('h3', { textContent: '你選的時間' }), ...days.map(([d, list]) =>
-    el('div', { className: 'slot-day' }, el('b', { textContent: niceDate(d) }), el('div', null, ...list.map((x) => {
-      const kind = el('button', { type: 'button', className: `kind ${x.state}`, textContent: STATE_NAMES[x.state], title: '按一下切換', disabled: !state.open, onclick: () => {
-        x.state = x.state === 'yes' ? 'maybe' : 'yes';
-        kind.className = `kind ${x.state}`; kind.textContent = STATE_NAMES[x.state]; markDirty();
-      } });
-      return el('div', { className: 'slot' }, timeInput(x, 'from'), '–', timeInput(x, 'to'), kind,
-        el('button', { type: 'button', className: 'remove', textContent: '刪除', disabled: !state.open, ariaLabel: `刪除${niceOption(x)}`, onclick: () => { slots = slots.filter((o) => o !== x); markDirty(); renderSlots(); } }));
-    }))))] : []));
+  const days = new Map(byDay(slots));
+  $('slots').replaceChildren(...allDates().map((d) => {
+    const list = days.get(d) || [];
+    const row = el('div', { className: 'slot-day' }, el('b', { textContent: niceDate(d) }), el('div', null, ...list.map(slotRow)));
+    if (state.open) row.lastChild.append(el('button', { type: 'button', className: 'add-slot', textContent: list.length ? '＋ 再加一段' : '＋ 加時間', ariaLabel: `${niceDate(d)}加時間`, onclick: () => {
+      const gap = freeGap(d);
+      if (!gap) { warn(`${niceDate(d)}已經選滿了，先把原本的時間改短，再加一段。`); $('timeError').scrollIntoView({ block: 'center' }); return; }
+      const [from, to] = gap, x = { date: d, from, to, state: 'yes' };
+      slots.push(x); warn(''); markDirty(); renderSlots();
+      $('slots').querySelector(`[aria-label="${niceDate(d)}開始時間"][data-from="${from}"]`)?.focus();
+    } }));
+    else if (!list.length) row.lastChild.append(el('span', { className: 'none', textContent: '沒有選時間' }));
+    return row;
+  }));
 }
 function renderFill() {
   for (const id of ['from', 'to', 'add', 'allDays']) $(id).disabled = !state.open;
   $('entry').hidden = !state.open;
   $('from').value ||= hm(state.settings.from);
   $('to').value ||= hm(state.settings.to);
-  $('rangeHint').textContent = `可以填 ${hm(state.settings.from)} 到 ${hm(state.settings.to)} 之間的任何時間。`;
+  $('rangeHint').textContent = `每一天可以分開設定，填 ${hm(state.settings.from)} 到 ${hm(state.settings.to)} 之間的任何時間。沒空的日子留空就好。`;
   renderDays(); renderSlots();
 }
 for (const id of ['from', 'to']) {
@@ -244,6 +277,7 @@ function fitRange(list) {
 function loadMine() {
   slots = fitRange(state.mine.slots);
   $('note').value = state.mine.note;
+  $('guestName').value = state.mine.guestName;
   dirty = false;
   $('withdraw').hidden = !(state.mine.updatedAt && state.open);
   $('saveState').textContent = state.mine.updatedAt ? '已儲存' : '';
@@ -349,8 +383,11 @@ function showDetail(r) {
 
 function render() {
   const s = state.settings, ready = !!(s.start && s.end);
-  $('gate').hidden = true; $('login').hidden = true; $('app').hidden = false; $('account').hidden = false;
-  $('who').textContent = state.me.nickname;
+  const guest = state.me.guest;
+  $('app').hidden = false; $('account').hidden = false; $('retry').hidden = true;
+  $('who').textContent = guest ? '訪客' : state.me.nickname;
+  $('login').hidden = !guest; $('logout').hidden = guest;
+  $('guestBox').hidden = !guest; $('guestName').disabled = !state.open;
   $('title').textContent = s.title;
   document.title = `${s.title}｜時間票選`;
   $('lead').textContent = !ready ? '管理員還沒設定日期，設定好就可以填寫。'
@@ -369,12 +406,13 @@ function render() {
 }
 
 async function refresh() {
-  const keep = dirty ? { slots, note: $('note').value } : null;
+  const keep = dirty ? { slots, note: $('note').value, name: $('guestName').value } : null;
   state = await api('state');
   loadMine();
   if (keep && state.open) {
     slots = fitRange(keep.slots);
     $('note').value = keep.note;
+    $('guestName').value = keep.name;
     markDirty();
   }
   render();
@@ -385,7 +423,11 @@ async function act(fn, done) {
   catch (e) { say(e.message, true); $('message').scrollIntoView({ block: 'center' }); }
 }
 
-$('login').onclick = goLogin;
+$('login').onclick = async () => {
+  if (dirty && !await ask('你填的時間還沒儲存，要先離開去登入嗎？', '去登入')) return;
+  dirty = false;
+  goLogin();
+};
 $('detailClose').onclick = () => $('detail').close();
 $('decideNo').onclick = () => $('decide').close();
 $('withdraw').onclick = async () => {
@@ -396,18 +438,21 @@ $('withdraw').onclick = async () => {
 $('logout').onclick = async () => {
   if (dirty && !await ask('你填的時間還沒儲存，確定要登出嗎？', '登出')) return;
   dirty = false;
-  localStorage.removeItem(TOKEN_KEY); say(''); showGate();
+  localStorage.removeItem(TOKEN_KEY); chosen.clear();
+  act(async () => {}, '已登出，現在是訪客模式。');
 };
 $('note').oninput = markDirty;
+$('guestName').oninput = markDirty;
 $('save').onclick = async () => {
-  // 填好了卻忘記按「加入」：一起存進去
+  // 填好了卻忘記按「套用」：一起存進去
   if (chosen.size && !addChosen()) { $('timeError').scrollIntoView({ block: 'center' }); return; }
+  if (state.me.guest && !$('guestName').value.trim()) { say('請先填你的名字，管理員才知道是誰。', true); $('guestName').focus(); return; }
   $('save').disabled = true; $('saveState').textContent = '儲存中…';
   try {
-    await api('availability', { slots, note: $('note').value });
+    await api('availability', { slots, note: $('note').value, name: $('guestName').value });
     dirty = false;
     await refresh();
-    say('');
+    say(''); warn('');
     confetti($('save'));
   } catch (e) { $('saveState').textContent = dirty ? '沒有儲存成功' : '已儲存'; say(e.message, true); }
   $('save').disabled = !(state && state.open);
@@ -425,12 +470,26 @@ $('addAdmin').onsubmit = (e) => {
 };
 addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
 
-(async () => {
-  snow();
-  takeLoginResult();
-  if (!localStorage.getItem(TOKEN_KEY)) return;
-  $('gate').hidden = true; $('login').hidden = true;
+async function start() {
   say('連線中…');
-  try { server = await findServer(); await refresh(); say(''); }
-  catch (e) { $('gate').hidden = $('login').hidden = !!localStorage.getItem(TOKEN_KEY); say(e.message, true); }
-})();
+  $('retry').hidden = true;
+  try {
+    server = server || await findServer();
+    let done = '';
+    if (localStorage.getItem(TOKEN_KEY) && localStorage.getItem(GUEST_KEY)) {
+      try {
+        const r = await api('claim', { guest: localStorage.getItem(GUEST_KEY) });
+        localStorage.removeItem(GUEST_KEY);
+        if (r.claimed === 'moved') done = '你用訪客填的時間，已經移到這個帳號。';
+        if (r.claimed === 'kept-account') done = '這個帳號之前已經填過，所以保留帳號的時間，訪客那份已移除。';
+      } catch (e) { if (!localStorage.getItem(TOKEN_KEY)) done = e.message.startsWith('登入') ? '登入已經過期，現在是訪客模式。' : ''; }
+    }
+    const before = $('message').textContent;
+    await refresh();
+    if (done || $('message').textContent === before) say(done);
+  } catch (e) { say(e.message, true); $('retry').hidden = false; }
+}
+$('retry').onclick = start;
+snow();
+takeLoginResult();
+start();
