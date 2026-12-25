@@ -14,7 +14,9 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 const $ = (id) => document.getElementById(id);
 let server = '';
 let state = null;
-let picks = {};
+let slots = [];
+let chosen = new Set();
+let pickState = 'yes';
 let dirty = false;
 
 function el(tag, props, ...children) {
@@ -62,8 +64,17 @@ function snow() {
 function when(iso) { return new Date(iso).toLocaleString('zh-TW', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' }); }
 function parse(d) { return new Date(d + 'T00:00:00Z'); }
 function niceDate(d) { const x = parse(d); return `${x.getUTCMonth() + 1} 月 ${x.getUTCDate()} 日（${WEEK[x.getUTCDay()]}）`; }
-function hh(h) { return `${String(h).padStart(2, '0')}:00`; }
-function niceOption(o) { return `${niceDate(o.date)}${hh(o.from)}–${hh(o.to)}`; }
+// 時間一律用「當天第幾分鐘」計算：09:30 是 570
+function hm(t) { return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; }
+// 接受 09:30、9:30、930、0930，也接受全形字；看不懂就回傳 null
+function readTime(text) {
+  const m = /^(\d{1,2})(?::?(\d{2}))?$/.exec(text.normalize('NFKC').replace(/\s/g, ''));
+  if (!m) return null;
+  const t = +m[1] * 60 + +(m[2] || 0);
+  return +(m[2] || 0) < 60 && t <= 1440 ? t : null;
+}
+function lasts(n) { return [n >= 60 ? `${Math.floor(n / 60)} 小時` : '', n % 60 ? `${n % 60} 分鐘` : ''].filter(Boolean).join(' '); }
+function niceOption(o) { return `${niceDate(o.date)}${hm(o.from)}–${hm(o.to)}`; }
 
 // 登入頁會把 token 放在網址帶回來：只接受這台裝置自己發起的登入，並立刻從網址清掉
 function takeLoginResult() {
@@ -114,114 +125,124 @@ function showGate() {
   $('app').hidden = true; $('account').hidden = true; $('gate').hidden = false; $('login').hidden = false;
 }
 
-// 把起訖日期每 7 天切成一塊，畫成「小時 × 日期」的表格
-function buildGrid(box, cell, head) {
-  const { start, end, from, to } = state.settings;
-  const dates = [];
-  for (let t = +parse(start); t <= +parse(end); t += 864e5) dates.push(new Date(t).toISOString().slice(0, 10));
-  box.replaceChildren();
-  for (let i = 0; i < dates.length; i += 7) {
-    const week = dates.slice(i, i + 7), grid = el('div', { className: 'grid' }, el('span'));
-    grid.style.gridTemplateColumns = `var(--hours) repeat(${week.length}, minmax(0, 1fr))`;
-    if (week.length < 7) grid.style.maxWidth = `calc(var(--hours) + (100% - var(--hours)) * ${week.length} / 7)`;
-    for (const d of week) grid.append(head(d));
-    for (let h = from; h < to; h++) {
-      grid.append(el('span', { className: 'hour', textContent: hh(h) }));
-      for (const d of week) grid.append(cell(d, h));
-    }
-    grid.append(el('span', { className: 'hour end', textContent: hh(to) }), el('span', { className: 'grid-foot' }));
-    box.append(grid);
-  }
+function allDates() {
+  const { start, end } = state.settings, out = [];
+  for (let t = +parse(start); t <= +parse(end); t += 864e5) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
 }
 function headText(d) {
   const x = parse(d);
   return [el('small', { textContent: WEEK[x.getUTCDay()] }), el('b', { textContent: `${x.getUTCMonth() + 1}/${x.getUTCDate()}` })];
 }
-// 同一天連續而且狀態一樣的小時，合併成一段
-function ranges(source) {
-  const out = [];
-  const keys = Object.keys(source).map((k) => k.split('|')).sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]);
-  for (const [date, h] of keys) {
-    const hour = +h, s = source[`${date}|${h}`], last = out[out.length - 1];
-    if (last && last.date === date && last.to === hour && last.state === s) last.to++;
-    else out.push({ date, from: hour, to: hour + 1, state: s });
-  }
-  return out;
-}
-function rangeList(source) {
+function byDay(list) {
   const days = new Map();
-  for (const r of ranges(source)) { if (!days.has(r.date)) days.set(r.date, []); days.get(r.date).push(r); }
-  return [...days].map(([d, list]) => el('div', { className: 'detail-day' }, el('b', { textContent: niceDate(d) }),
-    ...list.map((r) => el('span', { className: `key ${r.state}`, textContent: `${hh(r.from)}–${hh(r.to)}${r.state === 'maybe' ? ' 可能' : ''}` }))));
+  for (const x of [...list].sort((a, b) => a.date.localeCompare(b.date) || a.from - b.from)) {
+    if (!days.has(x.date)) days.set(x.date, []);
+    days.get(x.date).push(x);
+  }
+  return [...days];
 }
 
-let brush = 'yes', drag = null, mouseHandled = false;
-function paintCell(b) {
-  const [d, h] = b.dataset.key.split('|'), s = picks[b.dataset.key];
-  b.className = `cell ${s || ''}`;
-  b.setAttribute('aria-label', `${niceDate(d)}${hh(+h)}到${hh(+h + 1)}：${STATE_NAMES[s] || '沒選'}`);
+function warn(text) { $('timeError').textContent = text; $('timeError').hidden = !text; }
+// 回傳錯誤說明；沒問題就回傳空字串
+function rangeProblem(from, to) {
+  const s = state.settings;
+  if (from === null || to === null) return '看不懂這個時間，請用 09:30 這種寫法。';
+  if (to <= from) return '結束時間要晚於開始時間。';
+  if (from < s.from || to > s.to) return `時間要在 ${hm(s.from)} 到 ${hm(s.to)} 之間。`;
+  return '';
 }
-function setCell(b, value) {
-  if ((picks[b.dataset.key] || '') === value) return;
-  if (value) picks[b.dataset.key] = value; else delete picks[b.dataset.key];
-  paintCell(b); markDirty(); renderSummary();
-}
-function nextValue(b) { return picks[b.dataset.key] === brush ? '' : brush; }
-function renderSummary() {
-  const list = rangeList(picks);
-  $('summary').replaceChildren(...(list.length ? [el('h3', { textContent: '你選的時間' }), ...list] : []));
-}
-function renderCalendar() {
-  buildGrid($('calendar'), (d, h) => {
-    const b = el('button', { type: 'button', disabled: !state.open });
-    b.dataset.key = `${d}|${h}`;
-    paintCell(b);
-    return b;
-  }, (d) => {
-    const b = el('button', { type: 'button', className: 'day-head', disabled: !state.open, ariaLabel: `${niceDate(d)}整天`, onclick: () => {
-      const cells = [...$('calendar').querySelectorAll(`[data-key^="${d}"]`)];
-      const value = cells.every((c) => (picks[c.dataset.key] || '') === brush) ? '' : brush;
-      cells.forEach((c) => setCell(c, value));
-    } }, ...headText(d));
-    return b;
-  });
-  renderSummary();
-}
-$('calendar').addEventListener('pointerdown', (e) => {
-  const b = e.target.closest('.cell');
-  if (!b || b.disabled || e.pointerType !== 'mouse' || e.button) return;
-  mouseHandled = true; drag = { key: b.dataset.key, value: nextValue(b), before: { ...picks } }; setCell(b, drag.value);
-});
-$('calendar').addEventListener('pointerover', (e) => {
-  const b = e.target.closest('.cell');
-  if (!b || !drag) return;
-  // 起點到目前格子之間整塊選取；拖得快也不會漏格，往回拖會還原
-  const [d1, h1] = drag.key.split('|'), [d2, h2] = b.dataset.key.split('|');
-  const [da, db] = [d1, d2].sort(), ha = Math.min(h1, h2), hb = Math.max(h1, h2);
-  for (const c of $('calendar').querySelectorAll('.cell')) {
-    const [d, h] = c.dataset.key.split('|');
-    setCell(c, d >= da && d <= db && +h >= ha && +h <= hb ? drag.value : drag.before[c.dataset.key] || '');
+// 放進新時段：和舊時段重疊的部分以新的為準，相鄰又同狀態的接成一段
+function putSlot(n) {
+  const rest = [];
+  for (const x of slots) {
+    if (x.date !== n.date || x.to < n.from || x.from > n.to) { rest.push(x); continue; }
+    if (x.state === n.state) { n.from = Math.min(n.from, x.from); n.to = Math.max(n.to, x.to); continue; }
+    if (x.from < n.from) rest.push({ ...x, to: n.from });
+    if (x.to > n.to) rest.push({ ...x, from: n.to });
   }
-});
-addEventListener('pointerup', () => { drag = null; setTimeout(() => { mouseHandled = false; }); });
-$('calendar').addEventListener('click', (e) => {
-  const b = e.target.closest('.cell');
-  if (b && !mouseHandled) setCell(b, nextValue(b));
-});
+  slots = [...rest, n];
+}
+function addChosen() {
+  const from = readTime($('from').value), to = readTime($('to').value);
+  const problem = chosen.size ? rangeProblem(from, to) : '請先選日期。';
+  warn(problem);
+  if (problem) return false;
+  for (const date of chosen) putSlot({ date, from, to, state: pickState });
+  chosen.clear();
+  markDirty(); renderDays(); renderSlots();
+  return true;
+}
+function renderDays() {
+  const dates = allDates();
+  $('days').replaceChildren(...dates.map((d) => {
+    const b = el('button', { type: 'button', className: 'day', disabled: !state.open, ariaLabel: niceDate(d), onclick: () => {
+      if (!chosen.delete(d)) chosen.add(d);
+      b.setAttribute('aria-pressed', chosen.has(d)); allLabel();
+    } }, ...headText(d));
+    b.setAttribute('aria-pressed', chosen.has(d));
+    return b;
+  }));
+  const allLabel = () => { $('allDays').textContent = chosen.size === dates.length ? '全部不選' : '全選'; };
+  $('allDays').onclick = () => { chosen = new Set(chosen.size === dates.length ? [] : dates); renderDays(); };
+  allLabel();
+}
+function timeInput(x, field) {
+  const input = el('input', { className: 'time', inputMode: 'numeric', autocomplete: 'off', maxLength: 5, value: hm(x[field]), disabled: !state.open,
+    ariaLabel: `${niceDate(x.date)}${field === 'from' ? '開始' : '結束'}時間` });
+  input.onfocus = () => input.select();
+  input.onchange = () => {
+    const next = { ...x, [field]: readTime(input.value) };
+    const clash = slots.some((o) => o !== x && o.date === x.date && o.from < next.to && o.to > next.from);
+    const problem = rangeProblem(next.from, next.to) || (clash ? '和同一天的其他時段重疊了。' : '');
+    warn(problem ? `${problem}已改回原本的時間。` : '');
+    if (!problem && next[field] !== x[field]) { x[field] = next[field]; markDirty(); }
+    input.value = hm(x[field]);
+  };
+  return input;
+}
+function renderSlots() {
+  const days = byDay(slots);
+  $('slots').replaceChildren(...(days.length ? [el('h3', { textContent: '你選的時間' }), ...days.map(([d, list]) =>
+    el('div', { className: 'slot-day' }, el('b', { textContent: niceDate(d) }), el('div', null, ...list.map((x) => {
+      const kind = el('button', { type: 'button', className: `kind ${x.state}`, textContent: STATE_NAMES[x.state], title: '按一下切換', disabled: !state.open, onclick: () => {
+        x.state = x.state === 'yes' ? 'maybe' : 'yes';
+        kind.className = `kind ${x.state}`; kind.textContent = STATE_NAMES[x.state]; markDirty();
+      } });
+      return el('div', { className: 'slot' }, timeInput(x, 'from'), '–', timeInput(x, 'to'), kind,
+        el('button', { type: 'button', className: 'remove', textContent: '刪除', disabled: !state.open, ariaLabel: `刪除${niceOption(x)}`, onclick: () => { slots = slots.filter((o) => o !== x); markDirty(); renderSlots(); } }));
+    }))))] : []));
+}
+function renderFill() {
+  for (const id of ['from', 'to', 'add', 'allDays']) $(id).disabled = !state.open;
+  $('entry').hidden = !state.open;
+  $('from').value ||= hm(state.settings.from);
+  $('to').value ||= hm(state.settings.to);
+  $('rangeHint').textContent = `可以填 ${hm(state.settings.from)} 到 ${hm(state.settings.to)} 之間的任何時間。`;
+  renderDays(); renderSlots();
+}
+for (const id of ['from', 'to']) {
+  $(id).onfocus = (e) => e.target.select();
+  $(id).onchange = (e) => { const t = readTime(e.target.value); if (t !== null) e.target.value = hm(t); };
+  $(id).onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) addChosen(); };
+}
+$('add').onclick = addChosen;
 document.querySelectorAll('.brush').forEach((b) => {
   b.onclick = () => {
-    brush = b.dataset.brush;
+    pickState = b.dataset.brush;
     document.querySelectorAll('.brush').forEach((x) => x.setAttribute('aria-pressed', x === b));
   };
 });
 function markDirty() { dirty = true; $('saveState').textContent = '還沒儲存'; }
-function inRange(k) {
-  const { start, end, from, to } = state.settings, [d, h] = k.split('|');
-  return d >= start && d <= end && +h >= from && +h < to;
+// 管理員改過範圍後，超出的部分不顯示也不送出
+function fitRange(list) {
+  const { start, end, from, to } = state.settings;
+  return list.filter((x) => x.date >= start && x.date <= end)
+    .map((x) => ({ ...x, from: Math.max(x.from, from), to: Math.min(x.to, to) })).filter((x) => x.from < x.to);
 }
 
 function loadMine() {
-  picks = Object.fromEntries(Object.entries(state.mine.picks).filter(([k]) => inRange(k)));
+  slots = fitRange(state.mine.slots);
   $('note').value = state.mine.note;
   dirty = false;
   $('withdraw').hidden = !(state.mine.updatedAt && state.open);
@@ -234,12 +255,12 @@ function renderResults() {
   const list = $('ranking');
   list.replaceChildren();
   $('heatCard').hidden = !options.length;
-  if (options.length) renderHeat();
+  if (options.length) renderTimeline();
   for (const o of options.slice(0, 5)) {
     const y = el('span', { className: 'y' }), m = el('span', { className: 'm' });
     y.style.width = `${o.yes / people * 100}%`; m.style.width = `${o.maybe / people * 100}%`;
     const li = el('li', null,
-      el('div', { className: 'rank-head' }, el('b', { textContent: niceOption(o) }), el('span', { textContent: `${o.yes} 人有空${o.maybe ? `，${o.maybe} 人可能` : ''}` })),
+      el('div', { className: 'rank-head' }, el('b', { textContent: niceOption(o) }, el('small', { textContent: lasts(o.to - o.from) })), el('span', { textContent: `${o.yes} 人有空${o.maybe ? `，${o.maybe} 人可能` : ''}` })),
       el('div', { className: 'bar' }, y, m));
     if (state.me.admin) {
       const names = [];
@@ -255,29 +276,37 @@ function renderResults() {
   }
 }
 
-function renderHeat() {
-  const { people, heat } = state.results;
-  buildGrid($('heat'), (d, h) => {
-    const [y, m] = heat[`${d}|${h}`] || [0, 0];
-    const c = el('span', { className: 'cell heat', textContent: y || (m ? `(${m})` : ''), title: `${niceDate(d)}${hh(h)}–${hh(h + 1)}：${y} 人有空，${m} 人可能` });
-    if (y) { const p = Math.round(20 + 80 * y / people); c.style.background = `color-mix(in srgb, var(--yes) ${p}%, #fff)`; if (p > 60) c.style.color = '#fff'; }
-    return c;
-  }, (d) => el('span', { className: 'day-head' }, ...headText(d)));
-}
-function hourOptions(select, min, max, value) {
-  select.replaceChildren();
-  for (let h = min; h <= max; h++) select.append(el('option', { value: h, textContent: hh(h) }));
-  select.value = value;
+// 每天一條時間軸，色塊的位置和長短就是實際的幾點幾分
+function renderTimeline() {
+  const { people, options } = state.results, { from, to } = state.settings, span = to - from;
+  const place = (n, a, b) => { n.style.left = `${(a - from) / span * 100}%`; if (b) n.style.width = `${(b - a) / span * 100}%`; return n; };
+  const step = [60, 120, 180, 240].find((n) => span / n <= 6) || 240, marks = [];
+  for (let t = Math.ceil(from / 60) * 60; t <= to; t += step) marks.push(t);
+  const days = new Map(byDay(options));
+  $('timePick').textContent = '點色塊可以看詳細時間。';
+  $('timeline').replaceChildren(
+    el('div', { className: 'line axis', ariaHidden: 'true' }, el('span'), el('div', { className: 'track' }, ...marks.map((t) => place(el('span', { textContent: hm(t) }), t)))),
+    ...allDates().map((d) => el('div', { className: 'line' }, el('span', { className: 'line-day' }, ...headText(d)),
+      el('div', { className: 'track' }, ...marks.map((t) => place(el('i'), t)), ...(days.get(d) || []).map((o) => {
+        const text = `${niceOption(o)}：${o.yes} 人有空${o.maybe ? `，${o.maybe} 人可能` : ''}`;
+        const b = place(el('button', { type: 'button', className: `block ${o.yes ? '' : 'maybe'}`, title: text, ariaLabel: text, textContent: (o.to - o.from) / span < 0.05 ? '' : o.yes || `(${o.maybe})`,
+          onclick: () => { $('timePick').textContent = text; } }), o.from, o.to);
+        if (o.yes) { const p = Math.round(20 + 80 * o.yes / people); b.style.background = `color-mix(in srgb, var(--yes) ${p}%, #fff)`; if (p > 60) b.style.color = '#fff'; }
+        return b;
+      })))));
 }
 function decide(o) {
   const f = $('decideForm').elements;
   $('decideDate').textContent = `${niceDate(o.date)}，${o.yes} 人有空。可以縮短成實際聚會的時間。`;
-  hourOptions(f.from, o.from, o.to - 1, o.from);
-  hourOptions(f.to, o.from + 1, o.to, o.to);
+  f.from.value = hm(o.from); f.to.value = hm(o.to);
+  $('decideError').hidden = true;
   $('decideForm').onsubmit = async (e) => {
     e.preventDefault();
+    const from = readTime(f.from.value), to = readTime(f.to.value), problem = rangeProblem(from, to);
+    $('decideError').textContent = problem; $('decideError').hidden = !problem;
+    if (problem) return;
     $('decide').close();
-    if (await act(() => api('final', { date: o.date, from: +f.from.value, to: +f.to.value }))) { $('final').scrollIntoView({ block: 'center' }); confetti($('final')); }
+    if (await act(() => api('final', { date: o.date, from, to }))) { $('final').scrollIntoView({ block: 'center' }); confetti($('final')); }
   };
   $('decide').showModal();
 }
@@ -287,7 +316,7 @@ function renderAdmin() {
   $('admin').hidden = !state.me.admin;
   if (!state.me.admin) return;
   for (const k of ['title', 'start', 'end', 'deadline']) form.elements[k].value = s[k];
-  hourOptions(form.elements.from, 0, 23, s.from); hourOptions(form.elements.to, 1, 24, s.to);
+  form.elements.from.value = hm(s.from); form.elements.to.value = hm(s.to);
   $('responses').replaceChildren(...state.results.responses.map((r) => el('li', null,
     el('span', null, el('b', { textContent: r.nickname }), el('small', { textContent: `${when(r.updatedAt)}更新` })),
     el('button', { type: 'button', textContent: '查看', ariaLabel: `查看 ${r.nickname} 的回覆`, onclick: () => showDetail(r) }))));
@@ -305,7 +334,8 @@ function renderAdmin() {
 function showDetail(r) {
   $('detailName').textContent = r.nickname === r.username ? r.username : `${r.nickname}（${r.username}）`;
   $('detailTime').textContent = `${when(r.updatedAt)}更新`;
-  const body = $('detailBody'), list = rangeList(r.picks);
+  const body = $('detailBody'), list = byDay(r.slots).map(([d, day]) => el('div', { className: 'detail-day' }, el('b', { textContent: niceDate(d) }),
+    ...day.map((x) => el('span', { className: `key ${x.state}`, textContent: `${hm(x.from)}–${hm(x.to)}${x.state === 'maybe' ? ' 可能' : ''}` }))));
   body.replaceChildren(...list);
   if (!list.length) body.append(el('p', { textContent: '沒有選任何有空的時間。' }));
   if (r.note) body.append(el('p', { className: 'quote', textContent: r.note }));
@@ -334,16 +364,16 @@ function render() {
   }
   $('fill').hidden = !ready; $('results').hidden = !ready;
   $('save').disabled = !state.open; $('note').disabled = !state.open;
-  if (ready) { renderCalendar(); renderResults(); }
+  if (ready) { renderFill(); renderResults(); }
   renderAdmin();
 }
 
 async function refresh() {
-  const keep = dirty ? { picks, note: $('note').value } : null;
+  const keep = dirty ? { slots, note: $('note').value } : null;
   state = await api('state');
   loadMine();
   if (keep && state.open) {
-    picks = Object.fromEntries(Object.entries(keep.picks).filter(([k]) => inRange(k)));
+    slots = fitRange(keep.slots);
     $('note').value = keep.note;
     markDirty();
   }
@@ -370,9 +400,11 @@ $('logout').onclick = async () => {
 };
 $('note').oninput = markDirty;
 $('save').onclick = async () => {
+  // 填好了卻忘記按「加入」：一起存進去
+  if (chosen.size && !addChosen()) { $('timeError').scrollIntoView({ block: 'center' }); return; }
   $('save').disabled = true; $('saveState').textContent = '儲存中…';
   try {
-    await api('availability', { picks, note: $('note').value });
+    await api('availability', { slots, note: $('note').value });
     dirty = false;
     await refresh();
     say('');
@@ -382,8 +414,9 @@ $('save').onclick = async () => {
 };
 $('settings').onsubmit = (e) => {
   e.preventDefault();
-  const f = new FormData(e.target);
-  act(() => api('settings', { title: f.get('title'), start: f.get('start'), end: f.get('end'), deadline: f.get('deadline'), from: +f.get('from'), to: +f.get('to') }), '設定已儲存。');
+  const f = new FormData(e.target), from = readTime(f.get('from')), to = readTime(f.get('to'));
+  if (from === null || to === null || to <= from) { say('每天的時間請用 09:30 這種寫法，結束要晚於開始。', true); $('message').scrollIntoView({ block: 'center' }); return; }
+  act(() => api('settings', { title: f.get('title'), start: f.get('start'), end: f.get('end'), deadline: f.get('deadline'), from, to }), '設定已儲存。');
 };
 $('addAdmin').onsubmit = (e) => {
   e.preventDefault();

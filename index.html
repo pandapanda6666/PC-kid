@@ -26,8 +26,9 @@
   <p id="lead" class="lead">登入後，選出你有空的時間。</p>
   <button id="login" class="sun" type="button">用官網帳號登入</button>
 </div>
-<img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈">
+<img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈，雪地上有鹿、狐狸和野兔">
 <img class="scene" src="lights.svg" alt="">
+<img class="scene" src="animals.svg" alt="">
 </div>
 <main>
   <p id="message" class="message" role="status" hidden></p>
@@ -42,14 +43,22 @@
     <section id="fill">
       <h2>我什麼時候有空</h2>
       <div class="card">
-        <div class="brushes" role="group" aria-label="要標記成什麼">
-          <button type="button" class="brush yes" data-brush="yes" aria-pressed="true">有空</button>
-          <button type="button" class="brush maybe" data-brush="maybe" aria-pressed="false">可能有空</button>
-          <button type="button" class="brush" data-brush="" aria-pressed="false">清除</button>
+        <div id="entry">
+          <div class="days-head"><span class="step">日期（可以選很多天）</span><button id="allDays" class="link" type="button">全選</button></div>
+          <div id="days" class="days"></div>
+          <div class="times">
+            <label class="field">開始<input id="from" class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="09:30"></label>
+            <label class="field">結束<input id="to" class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="12:15"></label>
+            <div class="brushes" role="group" aria-label="有空還是可能有空">
+              <button type="button" class="brush yes" data-brush="yes" aria-pressed="true">有空</button>
+              <button type="button" class="brush maybe" data-brush="maybe" aria-pressed="false">可能有空</button>
+            </div>
+            <button id="add" class="primary" type="button">加入</button>
+          </div>
+          <p id="rangeHint" class="hint"></p>
         </div>
-        <p class="hint">先選一種，再點時間格。用滑鼠可以按住拖曳，點日期會選一整天。</p>
-        <div id="calendar"></div>
-        <div id="summary" class="summary"></div>
+        <p id="timeError" class="message bad" role="alert" hidden></p>
+        <div id="slots" class="slots"></div>
       <label class="field" for="note">想補充的話（只有管理員看得到）</label>
       <textarea id="note" maxlength="200" rows="2"></textarea>
       </div>
@@ -67,7 +76,8 @@
       <div id="heatCard" class="card">
         <h3>每個時間有幾個人有空</h3>
         <p class="hint">數字是有空的人數；括號裡是只有「可能」時的人數。</p>
-        <div id="heat"></div>
+        <div id="timeline"></div>
+        <p id="timePick" class="time-pick" role="status"></p>
       </div>
     </section>
 
@@ -81,8 +91,8 @@
           <label class="field">填寫截止日（可不填）<input name="deadline" type="date"></label>
         </div>
         <div class="row two">
-          <label class="field">每天從<select name="from"></select></label>
-          <label class="field">到<select name="to"></select></label>
+          <label class="field">每天從<input name="from" class="time" inputmode="numeric" autocomplete="off" maxlength="5" required></label>
+          <label class="field">到<input name="to" class="time" inputmode="numeric" autocomplete="off" maxlength="5" required></label>
         </div>
         <button class="primary gap" type="submit">儲存設定</button>
       </form>
@@ -113,9 +123,10 @@
     <h2 id="decideTitle">決定聚會時間</h2>
     <p id="decideDate" class="hint"></p>
     <div class="row two">
-      <label class="field">開始<select name="from"></select></label>
-      <label class="field">結束<select name="to"></select></label>
+      <label class="field">開始<input name="from" class="time" inputmode="numeric" autocomplete="off" maxlength="5" required></label>
+      <label class="field">結束<input name="to" class="time" inputmode="numeric" autocomplete="off" maxlength="5" required></label>
     </div>
+    <p id="decideError" class="message bad" role="alert" hidden></p>
     <p class="hint gap">決定後就不能再填寫。</p>
     <div class="dialog-buttons"><button id="decideNo" type="button">取消</button><button class="primary" type="submit">決定</button></div>
   </form>
