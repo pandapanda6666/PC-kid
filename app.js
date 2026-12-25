@@ -40,10 +40,11 @@ function takeLoginResult() {
   if (token) localStorage.removeItem(NONCE_KEY);
   if (url.search) history.replaceState(null, '', url.pathname);
 }
+// 用 redirect 不用 from：官網的 custom_ui.js 會把網址裡的 from 刪掉
 function goLogin() {
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   localStorage.setItem(NONCE_KEY, nonce);
-  location.href = `${LOGIN_HUB}?require=1&from=${encodeURIComponent(`${location.origin}${location.pathname}?s=${nonce}`)}`;
+  location.href = `${LOGIN_HUB}?require=1&redirect=${encodeURIComponent(`${location.origin}${location.pathname}?s=${nonce}`)}`;
 }
 
 async function findServer() {
