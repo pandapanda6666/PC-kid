@@ -23,7 +23,7 @@
 </header>
 <div class="hero-text">
   <h1 id="title">小志工寒假聚會</h1>
-  <p id="lead" class="lead">登入後，勾選你有空的時間。</p>
+  <p id="lead" class="lead">登入後，選出你有空的時間。</p>
   <button id="login" class="sun" type="button">用官網帳號登入</button>
 </div>
 <img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈">
@@ -41,10 +41,18 @@
 
     <section id="fill">
       <h2>我什麼時候有空</h2>
-      <p class="hint">每點一下會換一種：<span class="key yes">有空</span><span class="key maybe">可能</span><span class="key">沒空</span></p>
-      <div id="calendar"></div>
+      <div class="card">
+        <div class="brushes" role="group" aria-label="要標記成什麼">
+          <button type="button" class="brush yes" data-brush="yes" aria-pressed="true">有空</button>
+          <button type="button" class="brush maybe" data-brush="maybe" aria-pressed="false">可能有空</button>
+          <button type="button" class="brush" data-brush="" aria-pressed="false">清除</button>
+        </div>
+        <p class="hint">先選一種，再點時間格。用滑鼠可以按住拖曳，點日期會選一整天。</p>
+        <div id="calendar"></div>
+        <div id="summary" class="summary"></div>
       <label class="field" for="note">想補充的話（只有管理員看得到）</label>
       <textarea id="note" maxlength="200" rows="2"></textarea>
+      </div>
       <div class="savebar">
         <button id="save" class="primary" type="button">儲存</button>
         <span id="saveState" role="status"></span>
@@ -56,28 +64,33 @@
       <h2>大家的結果</h2>
       <p id="people" class="hint"></p>
       <ol id="ranking" class="ranking"></ol>
+      <div id="heatCard" class="card">
+        <h3>每個時間有幾個人有空</h3>
+        <p class="hint">數字是有空的人數；括號裡是只有「可能」時的人數。</p>
+        <div id="heat"></div>
+      </div>
     </section>
 
     <section id="admin" hidden>
       <h2>管理</h2>
-      <form id="settings">
+      <form id="settings" class="card">
         <label class="field">活動名稱<input name="title" maxlength="40" required></label>
         <div class="row">
           <label class="field">開始日期<input name="start" type="date" required></label>
           <label class="field">結束日期<input name="end" type="date" required></label>
           <label class="field">填寫截止日（可不填）<input name="deadline" type="date"></label>
         </div>
-        <fieldset>
-          <legend>開放的時段</legend>
-          <label><input type="checkbox" name="slots" value="morning"> 上午</label>
-          <label><input type="checkbox" name="slots" value="afternoon"> 下午</label>
-          <label><input type="checkbox" name="slots" value="evening"> 晚上</label>
-        </fieldset>
-        <button class="primary" type="submit">儲存設定</button>
+        <div class="row two">
+          <label class="field">每天從<select name="from"></select></label>
+          <label class="field">到<select name="to"></select></label>
+        </div>
+        <button class="primary gap" type="submit">儲存設定</button>
       </form>
-      <h3>誰填了</h3>
-      <ul id="responses" class="plain"></ul>
-      <div id="adminManage" hidden>
+      <div class="card">
+        <h3>誰填了</h3>
+        <ul id="responses" class="plain"></ul>
+      </div>
+      <div id="adminManage" class="card" hidden>
         <h3>本站管理員</h3>
         <p class="hint">這裡指派的人只能管理這個網站，不會變成伺服器管理員。</p>
         <ul id="admins" class="plain"></ul>
@@ -94,6 +107,18 @@
   <p id="detailTime" class="hint"></p>
   <div id="detailBody"></div>
   <div class="dialog-buttons"><button id="detailDelete" class="danger" type="button">刪除這份回覆</button><button id="detailClose" type="button">關閉</button></div>
+</dialog>
+<dialog id="decide" aria-labelledby="decideTitle">
+  <form id="decideForm">
+    <h2 id="decideTitle">決定聚會時間</h2>
+    <p id="decideDate" class="hint"></p>
+    <div class="row two">
+      <label class="field">開始<select name="from"></select></label>
+      <label class="field">結束<select name="to"></select></label>
+    </div>
+    <p class="hint gap">決定後就不能再填寫。</p>
+    <div class="dialog-buttons"><button id="decideNo" type="button">取消</button><button class="primary" type="submit">決定</button></div>
+  </form>
 </dialog>
 <dialog id="ask" aria-labelledby="askText">
   <p id="askText"></p>
