@@ -2,10 +2,10 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.6 "Noto Sans TC","Microsoft JhengHei","PingFang TC",sans-serif}
-.hero{position:relative;overflow:hidden;background:linear-gradient(#10263d,#2c5c86 70%,#6f9fc0);color:#fff}
+.hero{position:relative;overflow:hidden;background:linear-gradient(var(--ground),var(--ground)) bottom/100% 8px no-repeat,linear-gradient(#10263d,#2c5c86 70%,#6f9fc0);color:#fff}
 .top{position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:16px;padding:10px 20px;background:#0c1f33}
 .hero-text{position:relative;z-index:2;max-width:860px;margin:0 auto;padding:64px 16px 0;text-align:center}
-.scene{display:block;width:100%;height:clamp(230px,27vw,340px);object-fit:cover;object-position:50% 100%;margin-top:-54px}
+.scene{display:block;width:100%;height:max(17vw,clamp(230px,27vw,340px));object-fit:cover;object-position:50% 100%;margin-top:-54px}
 .snow i{position:absolute;top:-10px;z-index:1;border-radius:50%;background:#fff;opacity:.8;animation:fall linear infinite}
 @keyframes fall{to{transform:translate(50px,640px)}}
 .confetti{position:fixed;z-index:20;width:9px;height:14px;border-radius:2px;pointer-events:none}
@@ -89,3 +89,4 @@ dialog[open]{animation:pop .22s ease-out}
 footer{text-align:center;color:var(--soft);padding:20px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:520px){main{padding-inline:10px}.week{gap:3px}.day{padding:2px}.slot{font-size:13px}}
+@media(max-width:520px){.scene{margin-top:-26px}}
