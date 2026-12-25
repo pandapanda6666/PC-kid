@@ -12,6 +12,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div class="hero">
+<div id="snow" class="snow" aria-hidden="true"></div>
 <header class="top">
   <span class="brand">PC kid</span>
   <div id="account" class="account" hidden>
@@ -19,13 +21,17 @@
     <button id="logout" class="link" type="button">登出</button>
   </div>
 </header>
-<main>
+<div class="hero-text">
   <h1 id="title">小志工寒假聚會</h1>
   <p id="lead" class="lead">登入後，勾選你有空的時間。</p>
+  <button id="login" class="sun" type="button">用官網帳號登入</button>
+</div>
+<img class="scene" src="scene.svg" alt="戴毛帽的電腦小志工和熊貓在雪地裡揮手">
+</div>
+<main>
   <p id="message" class="message" role="status" hidden></p>
 
   <section id="gate">
-    <button id="login" class="primary" type="button">用官網帳號登入</button>
     <p class="hint">還沒有帳號的話，在登入頁就可以註冊。</p>
   </section>
 
@@ -41,6 +47,7 @@
       <div class="savebar">
         <button id="save" class="primary" type="button">儲存</button>
         <span id="saveState" role="status"></span>
+        <button id="withdraw" class="link" type="button" hidden>撤回我的填寫</button>
       </div>
     </section>
 
@@ -81,6 +88,17 @@
     </section>
   </div>
 </main>
+<dialog id="detail" aria-labelledby="detailName">
+  <h2 id="detailName"></h2>
+  <p id="detailTime" class="hint"></p>
+  <div id="detailBody"></div>
+  <div class="dialog-buttons"><button id="detailDelete" class="danger" type="button">刪除這份回覆</button><button id="detailClose" type="button">關閉</button></div>
+</dialog>
+<dialog id="ask" aria-labelledby="askText">
+  <img src="mascot.svg" alt="" width="84" height="100">
+  <p id="askText"></p>
+  <div class="dialog-buttons"><button id="askNo" type="button">取消</button><button id="askYes" class="primary" type="button"></button></div>
+</dialog>
 <footer>© 2026 PandaPanda的AI日常</footer>
 <script src="app.js"></script>
 </body>
