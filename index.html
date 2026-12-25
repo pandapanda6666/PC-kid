@@ -28,7 +28,7 @@
 </div>
 <img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈，雪地上有鹿、狐狸和野兔">
 <img class="scene" src="lights.svg" alt="">
-<picture><source media="(prefers-reduced-motion: reduce)" srcset="animals-still.svg"><img class="scene" src="animals.svg" alt=""></picture>
+<canvas id="animals" class="scene" aria-hidden="true"></canvas>
 </div>
 <main>
   <p id="message" class="message" role="status" hidden></p>
@@ -141,5 +141,7 @@
 </dialog>
 <footer>© 2026 PandaPanda的AI日常</footer>
 <script src="app.js"></script>
+<script src="trees.js" defer></script>
+<script src="animals.js" defer></script>
 </body>
 </html>
