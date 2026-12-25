@@ -16,9 +16,11 @@ const $ = (id) => document.getElementById(id);
 let server = '';
 let state = null;
 let slots = [];
-let chosen = new Set();
-let pickState = 'yes';
 let dirty = false;
+let picks = new Set();        // 投票時勾選的時間
+let voteDirty = false;
+const dropped = new Map();    // 剛取消的日期原本填的時間，再點一次就還原
+const opened = new Set();     // 時間軸上展開的日期
 
 function el(tag, props, ...children) {
   const n = Object.assign(document.createElement(tag), props || {});
@@ -163,40 +165,29 @@ function rangeProblem(from, to) {
   if (from < s.from || to > s.to) return `時間要在 ${hm(s.from)} 到 ${hm(s.to)} 之間。`;
   return '';
 }
-// 放進新時段：和舊時段重疊的部分以新的為準，相鄰又同狀態的接成一段
-function putSlot(n) {
-  const rest = [];
-  for (const x of slots) {
-    if (x.date !== n.date || x.to < n.from || x.from > n.to) { rest.push(x); continue; }
-    if (x.state === n.state) { n.from = Math.min(n.from, x.from); n.to = Math.max(n.to, x.to); continue; }
-    if (x.from < n.from) rest.push({ ...x, to: n.from });
-    if (x.to > n.to) rest.push({ ...x, from: n.to });
-  }
-  slots = [...rest, n];
+const phase = () => (state.settings.final ? 3 : state.settings.vote ? 2 : 1);
+const ofDay = (d) => slots.filter((x) => x.date === d).sort((a, b) => a.from - b.from);
+function toggleDay(d) {
+  const now = ofDay(d);
+  if (now.length) { dropped.set(d, now); slots = slots.filter((x) => x.date !== d); }
+  else slots.push(...(dropped.get(d) || [{ date: d, from: state.settings.from, to: state.settings.to, state: 'yes' }]));
+  warn(''); markDirty(); renderDays(); renderSlots();
 }
-function addChosen() {
-  const from = readTime($('from').value), to = readTime($('to').value);
-  const problem = chosen.size ? rangeProblem(from, to) : '請先選要套用的日期。';
-  warn(problem);
-  if (problem) return false;
-  for (const date of chosen) putSlot({ date, from, to, state: pickState });
-  chosen.clear();
-  markDirty(); renderDays(); renderSlots();
-  return true;
-}
+// 月曆：從星期日排起，範圍外的日子是空格
+// 時間軸：越多人有空，綠色越深
+const shade = (yes) => `color-mix(in srgb, var(--yes) ${Math.round(12 + 53 * yes / Math.max(1, state.results.people))}%, #fff)`;
 function renderDays() {
-  const dates = allDates();
-  $('days').replaceChildren(...dates.map((d) => {
-    const b = el('button', { type: 'button', className: 'day', disabled: !state.open, ariaLabel: niceDate(d), onclick: () => {
-      if (!chosen.delete(d)) chosen.add(d);
-      b.setAttribute('aria-pressed', chosen.has(d)); allLabel();
-    } }, ...headText(d));
-    b.setAttribute('aria-pressed', chosen.has(d));
-    return b;
-  }));
-  const allLabel = () => { $('allDays').textContent = chosen.size === dates.length ? '全部不選' : '全選'; };
-  $('allDays').onclick = () => { chosen = new Set(chosen.size === dates.length ? [] : dates); renderDays(); };
-  allLabel();
+  const dates = allDates(), focus = document.activeElement?.dataset?.day, count = (d) => state.results.filled.filter((p) => p.slots.some((x) => x.date === d)).length;
+  $('calendar').replaceChildren(...WEEK.map((w) => el('span', { className: 'week', textContent: w, ariaHidden: 'true' })), ...Array.from({ length: parse(dates[0]).getUTCDay() }, () => el('span')),
+    ...dates.map((d, i) => {
+      const x = parse(d), n = count(d), mine = [...new Set(ofDay(d).map((s) => s.state))], day = x.getUTCDate();
+      const b = el('button', { type: 'button', className: 'day', disabled: !state.open, ariaLabel: `${niceDate(d)}${mine.length ? `，你選了${mine.map((k) => STATE_NAMES[k]).join('和')}` : ''}${n ? `，${n} 人填了這天` : ''}`, onclick: () => toggleDay(d) },
+        el('b', { textContent: i && day > 1 ? day : `${x.getUTCMonth() + 1}/${day}` }), el('small', { textContent: n ? `${n} 人` : '' }));
+      b.classList.add(...mine); // 只看自己選的：有空是綠色，可能是黃色，兩種都有就各半
+      b.dataset.day = d; b.setAttribute('aria-pressed', ofDay(d).length > 0);
+      return b;
+    }));
+  if (focus) $('calendar').querySelector(`[data-day="${focus}"]`)?.focus();
 }
 function timeInput(x, field) {
   const input = el('input', { className: 'time', inputMode: 'numeric', autocomplete: 'off', maxLength: 5, value: hm(x[field]), disabled: !state.open,
@@ -208,7 +199,7 @@ function timeInput(x, field) {
     const clash = slots.some((o) => o !== x && o.date === x.date && o.from < next.to && o.to > next.from);
     const problem = rangeProblem(next.from, next.to) || (clash ? '和同一天的其他時段重疊了。' : '');
     warn(problem ? `${problem}已改回原本的時間。` : '');
-    if (!problem && next[field] !== x[field]) { x[field] = next[field]; markDirty(); }
+    if (!problem && next[field] !== x[field]) { x[field] = next[field]; markDirty(); renderSame(); const more = input.closest('.slot-day').querySelector('.more'); if (more) more.hidden = !freeGap(x.date); }
     input.value = hm(x[field]);
   };
   return input;
@@ -224,48 +215,40 @@ function freeGap(d) {
 function slotRow(x) {
   const kind = el('button', { type: 'button', className: `kind ${x.state}`, textContent: STATE_NAMES[x.state], title: '按一下切換', disabled: !state.open, onclick: () => {
     x.state = x.state === 'yes' ? 'maybe' : 'yes';
-    kind.className = `kind ${x.state}`; kind.textContent = STATE_NAMES[x.state]; markDirty();
+    kind.className = `kind ${x.state}`; kind.textContent = STATE_NAMES[x.state]; markDirty(); renderDays(); renderSame();
   } });
   return el('div', { className: 'slot' }, timeInput(x, 'from'), '–', timeInput(x, 'to'), kind,
-    el('button', { type: 'button', className: 'remove', textContent: '刪除', disabled: !state.open, ariaLabel: `刪除${niceOption(x)}`, onclick: () => { slots = slots.filter((o) => o !== x); markDirty(); renderSlots(); } }));
+    el('button', { type: 'button', className: 'icon', textContent: '✕', title: '刪除', disabled: !state.open, ariaLabel: `刪除${niceOption(x)}`, onclick: () => { dropped.delete(x.date); slots = slots.filter((o) => o !== x); markDirty(); renderDays(); renderSlots(); } }));
 }
-// 每一天一列，各自設定
+// 把第一天的時間套用到所有選好的日期
+function renderSame() {
+  const days = byDay(slots), b = $('sameAll');
+  b.hidden = !state.open || days.length < 2;
+  if (b.hidden) return;
+  const [d, first] = days[0];
+  b.textContent = `每天都和 ${niceDate(d)}一樣`;
+  b.onclick = () => { slots = days.flatMap(([date]) => first.map((x) => ({ ...x, date }))); warn(''); markDirty(); renderSlots(); };
+}
+// 選好的每一天一列，各自設定
 function renderSlots() {
   const days = new Map(byDay(slots));
-  $('slots').replaceChildren(...allDates().map((d) => {
-    const list = days.get(d) || [];
+  $('slots').replaceChildren(...[...days].map(([d, list]) => {
     const row = el('div', { className: 'slot-day' }, el('b', { textContent: niceDate(d) }), el('div', null, ...list.map(slotRow)));
-    if (state.open) row.lastChild.append(el('button', { type: 'button', className: 'add-slot', textContent: list.length ? '＋ 再加一段' : '＋ 加時間', ariaLabel: `${niceDate(d)}加時間`, onclick: () => {
+    if (state.open) row.lastChild.lastChild.append(el('button', { type: 'button', className: 'icon more', textContent: '＋', title: '再加一段時間', hidden: !freeGap(d), ariaLabel: `${niceDate(d)}再加一段時間`, onclick: () => {
       const gap = freeGap(d);
       if (!gap) { warn(`${niceDate(d)}已經選滿了，先把原本的時間改短，再加一段。`); $('timeError').scrollIntoView({ block: 'center' }); return; }
       const [from, to] = gap, x = { date: d, from, to, state: 'yes' };
       slots.push(x); warn(''); markDirty(); renderSlots();
       $('slots').querySelector(`[aria-label="${niceDate(d)}開始時間"][data-from="${from}"]`)?.focus();
     } }));
-    else if (!list.length) row.lastChild.append(el('span', { className: 'none', textContent: '沒有選時間' }));
     return row;
   }));
+  renderSame();
 }
 function renderFill() {
-  for (const id of ['from', 'to', 'add', 'allDays']) $(id).disabled = !state.open;
-  $('entry').hidden = !state.open;
-  $('from').value ||= hm(state.settings.from);
-  $('to').value ||= hm(state.settings.to);
-  $('rangeHint').textContent = `每一天可以分開設定，填 ${hm(state.settings.from)} 到 ${hm(state.settings.to)} 之間的任何時間。沒空的日子留空就好。`;
+  $('publicHint').textContent = state.me.guest ? '大家都看得到你的名字和時間。沒登入的話，只能用這台裝置修改。' : `大家都看得到你的暱稱「${state.me.shownAs}」和時間。`;
   renderDays(); renderSlots();
 }
-for (const id of ['from', 'to']) {
-  $(id).onfocus = (e) => e.target.select();
-  $(id).onchange = (e) => { const t = readTime(e.target.value); if (t !== null) e.target.value = hm(t); };
-  $(id).onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) addChosen(); };
-}
-$('add').onclick = addChosen;
-document.querySelectorAll('.brush').forEach((b) => {
-  b.onclick = () => {
-    pickState = b.dataset.brush;
-    document.querySelectorAll('.brush').forEach((x) => x.setAttribute('aria-pressed', x === b));
-  };
-});
 function markDirty() { dirty = true; $('saveState').textContent = '還沒儲存'; }
 // 管理員改過範圍後，超出的部分不顯示也不送出
 function fitRange(list) {
@@ -277,61 +260,124 @@ function fitRange(list) {
 function loadMine() {
   slots = fitRange(state.mine.slots);
   $('note').value = state.mine.note;
+  $('noteBox').open = !!state.mine.note;
   $('guestName').value = state.mine.guestName;
-  dirty = false;
+  dirty = false; dropped.clear();
   $('withdraw').hidden = !(state.mine.updatedAt && state.open);
   $('saveState').textContent = state.mine.updatedAt ? '已儲存' : '';
 }
 
+function loadVote() {
+  picks = new Set(state.mine.choices || []); voteDirty = false;
+  $('voteName').value = state.mine.guestName;
+}
+function renderVote() {
+  const s = state.settings, votes = state.results.votes, live = phase() === 2;
+  $('vote').hidden = !live;
+  if (!live) return;
+  $('voteNameBox').hidden = !state.me.guest || !!state.mine.updatedAt;
+  $('voteCancel').hidden = !state.me.admin;
+  $('voteState').textContent = voteDirty ? '還沒送出' : state.mine.choices ? '已投票' : '';
+  $('voteList').replaceChildren(...votes.map((o) => {
+    const box = el('input', { type: 'checkbox', checked: picks.has(o.id), onchange: () => { if (box.checked) picks.add(o.id); else picks.delete(o.id); voteDirty = true; $('voteState').textContent = '還沒送出'; } });
+    const card = el('div', { className: 'vote-row' }, el('label', null, box, el('b', { textContent: niceOption(o) }), el('span', { textContent: `${o.names.length} 票` })));
+    if (o.names.length) card.append(el('p', { className: 'names-list', textContent: o.names.join('、') }));
+    if (state.me.admin) card.append(el('button', { type: 'button', className: 'link', textContent: '決定這個時間', onclick: () => decide(o) }));
+    return card;
+  }));
+}
+// 開始投票：先放三個不同天、最多人有空的時間，管理員可以改
+function setupRow(o) {
+  const row = el('div', { className: 'setup-row' }), pick = el('select', { ariaLabel: '日期' }, ...allDates().map((d) => el('option', { value: d, textContent: niceDate(d), selected: d === o.date })));
+  const time = (v, name) => el('input', { className: 'time', inputMode: 'numeric', autocomplete: 'off', maxLength: 5, value: hm(v), ariaLabel: name });
+  row.append(pick, time(o.from, '開始時間'), '–', time(o.to, '結束時間'), el('button', { type: 'button', className: 'remove', textContent: '刪除', onclick: () => row.remove() }));
+  return row;
+}
+$('voteOpen').onclick = () => {
+  const top = bestDays();
+  $('setupRows').replaceChildren(...top.map(setupRow)); $('setupError').hidden = true;
+  $('setup').showModal();
+};
+$('setupAdd').onclick = () => { if ($('setupRows').children.length < 8) $('setupRows').append(setupRow({ date: state.settings.start, from: state.settings.from, to: state.settings.to })); };
+$('setupNo').onclick = () => $('setup').close();
+$('setupForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const options = [...$('setupRows').children].map((n) => { const [a, b] = n.querySelectorAll('input'); return { date: n.querySelector('select').value, from: readTime(a.value), to: readTime(b.value) }; });
+  let problem = options.length < 2 ? '至少要放 2 個時間。' : options.map((o) => rangeProblem(o.from, o.to)).find(Boolean) || '';
+  if (!problem && new Set(options.map((o) => [o.date, o.from, o.to].join())).size < options.length) problem = '有兩個時間一樣。';
+  $('setupError').textContent = problem; $('setupError').hidden = !problem;
+  if (problem) return;
+  $('setup').close();
+  if (await act(() => api('vote/start', { options }), '投票開始了。')) $('steps').scrollIntoView({ block: 'center' });
+};
+$('voteCancel').onclick = async () => {
+  if (await ask('要取消投票嗎？已經投的票會全部清掉，大家可以重新填時間。', '取消投票')) act(() => api('vote/cancel', {}), '已取消投票，重新開放填時間。');
+};
+$('voteSave').onclick = async () => {
+  if (!$('voteNameBox').hidden && !$('voteName').value.trim()) { say('請先填你的名字，大家才知道是誰。', true); $('voteName').focus(); return; }
+  if (!picks.size && !state.mine.choices) { say('請先勾選至少一個時間。', true); $('message').scrollIntoView({ block: 'center' }); return; }
+  $('voteSave').disabled = true;
+  try {
+    await api('vote', { choices: [...picks], name: $('voteName').value });
+    voteDirty = false; const some = picks.size;
+    await refresh();
+    say(some ? '' : '已收回你的投票。'); if (some) confetti($('voteSave'));
+  } catch (e) { say(e.message, true); $('message').scrollIntoView({ block: 'center' }); }
+  $('voteSave').disabled = false;
+};
+$('voteName').oninput = () => { voteDirty = true; };
+
+// 每天只取最多人有空的一段，最多三天
+function bestDays() { const all = state.results.options; return all.filter((o, i) => all.findIndex((x) => x.date === o.date) === i).slice(0, 3); }
 function renderResults() {
   const { people, options } = state.results;
-  $('people').textContent = people ? `已經有 ${people} 個人填寫。` : '還沒有人填寫，來當第一個吧！';
+  $('people').textContent = `看大家的時間（${people} 人）`; $('more').hidden = !people;
+  $('best').hidden = phase() !== 1 || !options.length;
+  $('filled').replaceChildren(...state.results.filled.map((p) => el('li', { textContent: p.name })));
+  $('voteOpen').hidden = !state.me.admin || phase() !== 1;
   const list = $('ranking');
   list.replaceChildren();
-  $('heatCard').hidden = !options.length;
+  $('timeline').hidden = $('timePick').hidden = !options.length;
   if (options.length) renderTimeline();
-  for (const o of options.slice(0, 5)) {
-    const y = el('span', { className: 'y' }), m = el('span', { className: 'm' });
-    y.style.width = `${o.yes / people * 100}%`; m.style.width = `${o.maybe / people * 100}%`;
-    const li = el('li', null,
-      el('div', { className: 'rank-head' }, el('b', { textContent: niceOption(o) }, el('small', { textContent: lasts(o.to - o.from) })), el('span', { textContent: `${o.yes} 人有空${o.maybe ? `，${o.maybe} 人可能` : ''}` })),
-      el('div', { className: 'bar' }, y, m));
-    if (state.me.admin) {
-      const names = [];
-      if (o.yesNames.length) names.push(`有空：${o.yesNames.join('、')}`);
-      if (o.maybeNames.length) names.push(`可能：${o.maybeNames.join('、')}`);
-      li.append(el('p', { className: 'names-list', textContent: names.join('　') }));
-      const f = state.settings.final;
-      if (!f || f.date !== o.date || f.from !== o.from || f.to !== o.to) {
-        li.append(el('button', { type: 'button', textContent: '決定這個時間', onclick: () => decide(o) }));
-      }
-    }
+  for (const o of bestDays()) {
+    const li = el('li', null, el('b', { textContent: niceOption(o) }), el('span', { textContent: `${o.yes} 人${o.maybe ? `，${o.maybe} 人可能` : ''}` }));
+    if (state.me.admin) li.append(el('button', { type: 'button', className: 'link', textContent: '直接決定', ariaLabel: `直接決定 ${niceOption(o)}`, onclick: () => decide(o) }));
     list.append(li);
   }
 }
 
+function whoText(o) { return [o.yesNames.length ? `有空：${o.yesNames.join('、')}` : '', o.maybeNames.length ? `可能：${o.maybeNames.join('、')}` : ''].filter(Boolean).join('　'); }
 // 每天一條時間軸，色塊的位置和長短就是實際的幾點幾分
 function renderTimeline() {
-  const { people, options } = state.results, { from, to } = state.settings, span = to - from;
+  const { options } = state.results, { from, to } = state.settings, span = to - from;
   const place = (n, a, b) => { n.style.left = `${(a - from) / span * 100}%`; if (b) n.style.width = `${(b - a) / span * 100}%`; return n; };
   const step = [60, 120, 180, 240].find((n) => span / n <= 6) || 240, marks = [];
   for (let t = Math.ceil(from / 60) * 60; t <= to; t += step) marks.push(t);
   const days = new Map(byDay(options));
-  $('timePick').textContent = '點色塊可以看詳細時間。';
+  $('timePick').textContent = '點日期看每個人的時間，點色塊看有誰。';
   $('timeline').replaceChildren(
     el('div', { className: 'line axis', ariaHidden: 'true' }, el('span'), el('div', { className: 'track' }, ...marks.map((t) => place(el('span', { textContent: hm(t) }), t)))),
-    ...allDates().map((d) => el('div', { className: 'line' }, el('span', { className: 'line-day' }, ...headText(d)),
+    ...[...days.keys()].flatMap((d) => [el('div', { className: 'line' }, dayHead(d),
       el('div', { className: 'track' }, ...marks.map((t) => place(el('i'), t)), ...(days.get(d) || []).map((o) => {
-        const text = `${niceOption(o)}：${o.yes} 人有空${o.maybe ? `，${o.maybe} 人可能` : ''}`;
+        const text = `${niceOption(o)}。${whoText(o)}`;
         const b = place(el('button', { type: 'button', className: `block ${o.yes ? '' : 'maybe'}`, title: text, ariaLabel: text, textContent: (o.to - o.from) / span < 0.05 ? '' : o.yes || `(${o.maybe})`,
           onclick: () => { $('timePick').textContent = text; } }), o.from, o.to);
-        if (o.yes) { const p = Math.round(20 + 80 * o.yes / people); b.style.background = `color-mix(in srgb, var(--yes) ${p}%, #fff)`; if (p > 60) b.style.color = '#fff'; }
+        if (o.yes) b.style.background = shade(o.yes);
         return b;
-      })))));
+      }))), ...(opened.has(d) ? personRows(d) : [])]));
+  function dayHead(d) {
+    const b = el('button', { type: 'button', className: 'line-day', ariaLabel: `${niceDate(d)}，看每個人的時間`, onclick: () => { if (!opened.delete(d)) opened.add(d); renderTimeline(); $('timeline').querySelector(`[data-open="${d}"]`)?.focus(); } }, ...headText(d));
+    b.dataset.open = d; b.setAttribute('aria-expanded', opened.has(d));
+    return b;
+  }
+  function personRows(d) {
+    return state.results.filled.filter((p) => p.slots.some((x) => x.date === d)).map((p) => el('div', { className: 'line person' }, el('span', { textContent: p.name, title: p.name }),
+      el('div', { className: 'track' }, ...p.slots.filter((x) => x.date === d).map((x) => place(el('span', { className: `own ${x.state}`, textContent: `${hm(x.from)}–${hm(x.to)}`, title: `${hm(x.from)}–${hm(x.to)} ${STATE_NAMES[x.state]}` }), x.from, x.to)))));
+  }
 }
 function decide(o) {
   const f = $('decideForm').elements;
-  $('decideDate').textContent = `${niceDate(o.date)}，${o.yes} 人有空。可以縮短成實際聚會的時間。`;
+  $('decideDate').textContent = `${niceDate(o.date)}，${o.names ? `${o.names.length} 票` : `${o.yes} 人有空`}。可以縮短成實際聚會的時間。`;
   f.from.value = hm(o.from); f.to.value = hm(o.to);
   $('decideError').hidden = true;
   $('decideForm').onsubmit = async (e) => {
@@ -371,7 +417,9 @@ function showDetail(r) {
   const body = $('detailBody'), list = byDay(r.slots).map(([d, day]) => el('div', { className: 'detail-day' }, el('b', { textContent: niceDate(d) }),
     ...day.map((x) => el('span', { className: `key ${x.state}`, textContent: `${hm(x.from)}–${hm(x.to)}${x.state === 'maybe' ? ' 可能' : ''}` }))));
   body.replaceChildren(...list);
-  if (!list.length) body.append(el('p', { textContent: '沒有選任何有空的時間。' }));
+  if (!list.length) body.append(el('p', { textContent: r.voteOnly ? '沒有填時間，只有投票。' : '沒有選任何有空的時間。' }));
+  const voted = (state.settings.vote?.options || []).filter((o) => (r.choices || []).includes(o.id));
+  if (voted.length) body.append(el('p', { textContent: `投票：${voted.map(niceOption).join('、')}` }));
   if (r.note) body.append(el('p', { className: 'quote', textContent: r.note }));
   $('detailDelete').onclick = async () => {
     if (!await ask(`要刪除 ${r.nickname} 的回覆嗎？刪掉後救不回來，對方可以重新填寫。`, '刪除')) return;
@@ -392,23 +440,28 @@ function render() {
   document.title = `${s.title}｜時間票選`;
   $('lead').textContent = !ready ? '管理員還沒設定日期，設定好就可以填寫。'
     : s.final ? '時間已經決定了。'
+    : s.vote ? '投票開始了，勾選你可以參加的時間。'
     : !state.open ? '填寫已經截止，等管理員公布時間。'
     : s.deadline ? `選出你有空的時間，${niceDate(s.deadline)}截止。` : '選出你有空的時間。';
   $('final').hidden = !s.final;
   if (s.final) {
     $('final').replaceChildren(document.createTextNode('聚會時間'), el('strong', { textContent: niceOption(s.final) }));
-    if (state.me.admin) $('final').append(el('button', { type: 'button', textContent: '取消決定，重新開放', onclick: () => act(() => api('final', { clear: true })) }));
+    if (state.me.admin) $('final').append(el('button', { type: 'button', textContent: s.vote ? '取消決定，繼續投票' : '取消決定，重新開放', onclick: () => act(() => api('final', { clear: true })) }));
   }
-  $('fill').hidden = !ready; $('results').hidden = !ready;
+  $('steps').hidden = !ready;
+  [...$('steps').children].forEach((n, i) => { n.className = i + 1 < phase() ? 'done' : ''; if (i + 1 === phase()) n.setAttribute('aria-current', 'step'); else n.removeAttribute('aria-current'); });
+  $('fill').hidden = !ready || phase() > 1; $('results').hidden = !ready;
   $('save').disabled = !state.open; $('note').disabled = !state.open;
-  if (ready) { renderFill(); renderResults(); }
+  if (ready) { if (phase() === 1) renderFill(); renderVote(); renderResults(); }
   renderAdmin();
 }
 
 async function refresh() {
   const keep = dirty ? { slots, note: $('note').value, name: $('guestName').value } : null;
+  const vote = voteDirty ? { picks, name: $('voteName').value } : null;
   state = await api('state');
-  loadMine();
+  loadMine(); loadVote();
+  if (vote && phase() === 2) { const ids = state.settings.vote.options.map((o) => o.id); picks = new Set([...vote.picks].filter((x) => ids.includes(x))); $('voteName').value = vote.name; voteDirty = true; }
   if (keep && state.open) {
     slots = fitRange(keep.slots);
     $('note').value = keep.note;
@@ -424,8 +477,8 @@ async function act(fn, done) {
 }
 
 $('login').onclick = async () => {
-  if (dirty && !await ask('你填的時間還沒儲存，要先離開去登入嗎？', '去登入')) return;
-  dirty = false;
+  if ((dirty || voteDirty) && !await ask('你填的還沒儲存，要先離開去登入嗎？', '去登入')) return;
+  dirty = voteDirty = false;
   goLogin();
 };
 $('detailClose').onclick = () => $('detail').close();
@@ -436,17 +489,15 @@ $('withdraw').onclick = async () => {
   act(() => api('responses/delete', { username: state.me.username }), '已撤回你的填寫。');
 };
 $('logout').onclick = async () => {
-  if (dirty && !await ask('你填的時間還沒儲存，確定要登出嗎？', '登出')) return;
-  dirty = false;
-  localStorage.removeItem(TOKEN_KEY); chosen.clear();
+  if ((dirty || voteDirty) && !await ask('你填的還沒儲存，確定要登出嗎？', '登出')) return;
+  dirty = voteDirty = false;
+  localStorage.removeItem(TOKEN_KEY);
   act(async () => {}, '已登出，現在是訪客模式。');
 };
 $('note').oninput = markDirty;
 $('guestName').oninput = markDirty;
 $('save').onclick = async () => {
-  // 填好了卻忘記按「套用」：一起存進去
-  if (chosen.size && !addChosen()) { $('timeError').scrollIntoView({ block: 'center' }); return; }
-  if (state.me.guest && !$('guestName').value.trim()) { say('請先填你的名字，管理員才知道是誰。', true); $('guestName').focus(); return; }
+  if (state.me.guest && !$('guestName').value.trim()) { say('請先填你的名字，大家才知道是誰。', true); $('guestName').focus(); return; }
   $('save').disabled = true; $('saveState').textContent = '儲存中…';
   try {
     await api('availability', { slots, note: $('note').value, name: $('guestName').value });
@@ -468,7 +519,7 @@ $('addAdmin').onsubmit = (e) => {
   const input = e.target.elements.username;
   act(async () => { await api('admins/add', { username: input.value }); input.value = ''; }, '已指派管理員。');
 };
-addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+addEventListener('beforeunload', (e) => { if (dirty || voteDirty) e.preventDefault(); });
 
 async function start() {
   say('連線中…');
@@ -493,3 +544,12 @@ $('retry').onclick = start;
 snow();
 takeLoginResult();
 start();
+
+// 背景音樂：按了才播，切到別的分頁會先暫停
+{
+  const b = $('music'); let song, on = false;
+  const show = () => { b.setAttribute('aria-pressed', on); b.textContent = on ? '♪ 音樂開' : '♪ 音樂關'; };
+  const play = () => song.play().catch(() => { on = false; show(); });
+  b.onclick = () => { if (!song) { song = new Audio('music.m4a'); song.loop = true; song.volume = 0.5; song.onerror = () => { on = false; song = null; show(); }; } on = !on; show(); if (on) play(); else song.pause(); };
+  document.addEventListener('visibilitychange', () => { if (on) { if (document.hidden) song.pause(); else play(); } });
+}

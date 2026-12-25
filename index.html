@@ -16,6 +16,7 @@
 <div id="snow" class="snow" aria-hidden="true"></div>
 <header class="top">
   <span class="brand"><img src="logo.svg" alt="" width="34" height="34">PC kid</span>
+  <button id="music" class="link" type="button" aria-pressed="false" title="Beyond The Tree">♪ 音樂關</button>
   <div id="account" class="account" hidden>
     <span id="who"></span>
     <button id="login" class="link" type="button" hidden>登入</button>
@@ -26,7 +27,7 @@
   <h1 id="title">小志工寒假聚會</h1>
   <p id="lead" class="lead">選出你有空的時間。</p>
 </div>
-<img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈，雪地上有鹿、狐狸和野兔">
+<img class="scene" src="scene.svg" alt="傍晚的雪山和松林，一間小屋亮著燈，雪地上有馴鹿、狐狸和野兔">
 <img class="scene" src="lights.svg" alt="">
 <canvas id="animals" class="scene" aria-hidden="true"></canvas>
 </div>
@@ -36,58 +37,70 @@
   <button id="retry" type="button" hidden>重新連線</button>
 
   <div id="app" hidden>
+    <ol id="steps" class="steps" aria-label="進度"><li>填時間</li><li>投票</li><li>定案</li></ol>
     <section id="final" class="final" hidden></section>
 
     <section id="fill">
       <h2>我什麼時候有空</h2>
       <div class="card">
         <div id="guestBox" class="guest">
-          <label class="field" for="guestName">你的名字（只有管理員看得到）</label>
+          <label class="field" for="guestName">你的名字</label>
           <input id="guestName" maxlength="20" autocomplete="nickname">
-          <p class="hint">不用登入就能填。訪客的填寫只能用這台裝置修改；登入後可以在其他裝置修改。</p>
         </div>
-        <p id="rangeHint" class="hint"></p>
-        <details id="entry">
-          <summary>一次套用到很多天</summary>
-          <div class="days-head"><span class="step">要套用的日期</span><button id="allDays" class="link" type="button">全選</button></div>
-          <div id="days" class="days"></div>
-          <div class="times">
-            <label class="field">開始<input id="from" class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="09:30"></label>
-            <label class="field">結束<input id="to" class="time" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="12:15"></label>
-            <div class="brushes" role="group" aria-label="有空還是可能有空">
-              <button type="button" class="brush yes" data-brush="yes" aria-pressed="true">有空</button>
-              <button type="button" class="brush maybe" data-brush="maybe" aria-pressed="false">可能有空</button>
-            </div>
-            <button id="add" class="primary" type="button">套用</button>
-          </div>
-        </details>
+        <h3>哪幾天有空？</h3>
+        <div id="calendar" class="calendar"></div>
         <p id="timeError" class="message bad" role="alert" hidden></p>
         <div id="slots" class="slots"></div>
-      <label class="field" for="note">想補充的話（只有管理員看得到）</label>
-      <textarea id="note" maxlength="200" rows="2"></textarea>
+        <button id="sameAll" class="link" type="button" hidden></button>
+        <details id="noteBox">
+          <summary>想補充的話</summary>
+          <textarea id="note" maxlength="200" rows="2" aria-label="想補充的話" placeholder="只有管理員看得到"></textarea>
+        </details>
       </div>
       <div class="savebar">
         <button id="save" class="primary" type="button">儲存</button>
         <span id="saveState" role="status"></span>
-        <button id="withdraw" class="link" type="button" hidden>撤回我的填寫</button>
+        <button id="withdraw" class="link" type="button" hidden>撤回</button>
       </div>
+      <p id="publicHint" class="hint small"></p>
+    </section>
+
+    <section id="vote" hidden>
+      <h2>哪些時間你可以來？</h2>
+      <div class="card">
+        <div id="voteNameBox" class="guest">
+          <label class="field" for="voteName">你的名字</label>
+          <input id="voteName" maxlength="20" autocomplete="nickname">
+        </div>
+        <div id="voteList"></div>
+      </div>
+      <div id="voteBar" class="savebar">
+        <button id="voteSave" class="primary" type="button">送出投票</button>
+        <span id="voteState" role="status"></span>
+        <button id="voteCancel" class="link" type="button" hidden>取消投票</button>
+      </div>
+      <p class="hint small">可以勾好幾個。大家都看得到誰投了什麼。</p>
     </section>
 
     <section id="results">
-      <h2>大家的結果</h2>
-      <p id="people" class="hint"></p>
-      <ol id="ranking" class="ranking"></ol>
-      <div id="heatCard" class="card">
-        <h3>每個時間有幾個人有空</h3>
-        <p class="hint">數字是有空的人數；括號裡是只有「可能」時的人數。</p>
+      <div id="best">
+        <h2>目前最多人有空</h2>
+        <ol id="ranking" class="card ranking"></ol>
+        <button id="voteOpen" class="primary gap" type="button" hidden>開始投票</button>
+      </div>
+      <details id="more">
+        <summary id="people"></summary>
+        <ul id="filled" class="chips"></ul>
         <div id="timeline"></div>
         <p id="timePick" class="time-pick" role="status"></p>
-      </div>
+      </details>
     </section>
 
     <section id="admin" hidden>
       <h2>管理</h2>
-      <form id="settings" class="card">
+      <details>
+      <summary>活動設定</summary>
+      <form id="settings">
         <label class="field">活動名稱<input name="title" maxlength="40" required></label>
         <div class="row">
           <label class="field">開始日期<input name="start" type="date" required></label>
@@ -100,19 +113,20 @@
         </div>
         <button class="primary gap" type="submit">儲存設定</button>
       </form>
-      <div class="card">
-        <h3>誰填了</h3>
+      </details>
+      <details>
+        <summary>查看或刪除回覆</summary>
         <ul id="responses" class="plain"></ul>
-      </div>
-      <div id="adminManage" class="card" hidden>
-        <h3>本站管理員</h3>
+      </details>
+      <details id="adminManage" hidden>
+        <summary>本站管理員</summary>
         <p class="hint">這裡指派的人只能管理這個網站，不會變成伺服器管理員。</p>
         <ul id="admins" class="plain"></ul>
         <form id="addAdmin" class="inline">
           <label class="field">對方的官網帳號<input name="username" autocomplete="off" required></label>
           <button type="submit">指派</button>
         </form>
-      </div>
+      </details>
     </section>
   </div>
 </main>
@@ -133,6 +147,16 @@
     <p id="decideError" class="message bad" role="alert" hidden></p>
     <p class="hint gap">決定後就不能再填寫。</p>
     <div class="dialog-buttons"><button id="decideNo" type="button">取消</button><button class="primary" type="submit">決定</button></div>
+  </form>
+</dialog>
+<dialog id="setup" aria-labelledby="setupTitle">
+  <form id="setupForm">
+    <h2 id="setupTitle">開始投票</h2>
+    <p class="hint">放 2 到 8 個時間。開始後大家就不能再改有空的時間。</p>
+    <div id="setupRows"></div>
+    <button id="setupAdd" type="button">＋ 加一個時間</button>
+    <p id="setupError" class="message bad" role="alert" hidden></p>
+    <div class="dialog-buttons"><button id="setupNo" type="button">取消</button><button class="primary" type="submit">開始投票</button></div>
   </form>
 </dialog>
 <dialog id="ask" aria-labelledby="askText">
