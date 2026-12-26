@@ -105,6 +105,8 @@ function guestToken() {
   return t;
 }
 
+// 讓雪景的動物知道伺服器在哪裡；找不到時牠們會自己活動
+function tellAnimals(url) { window.PCKID_SERVER = url; dispatchEvent(new Event('pckid-server')); }
 async function findServer() {
   if (LOCAL) return 'http://127.0.0.1:48990';
   for (const file of SERVER_URL_FILES) {
@@ -525,7 +527,7 @@ async function start() {
   say('連線中…');
   $('retry').hidden = true;
   try {
-    server = server || await findServer();
+    server = server || await findServer(); tellAnimals(server);
     let done = '';
     if (localStorage.getItem(TOKEN_KEY) && localStorage.getItem(GUEST_KEY)) {
       try {
@@ -538,7 +540,7 @@ async function start() {
     const before = $('message').textContent;
     await refresh();
     if (done || $('message').textContent === before) say(done);
-  } catch (e) { say(e.message, true); $('retry').hidden = false; }
+  } catch (e) { say(e.message, true); $('retry').hidden = false; if (!server) tellAnimals(null); }
 }
 $('retry').onclick = start;
 snow();

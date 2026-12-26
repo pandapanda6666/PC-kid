@@ -1,12 +1,23 @@
 // 雪地上的動物：每隻都有自己的需求，會看周圍的情況決定要做什麼，動作由骨架即時算出來
 (() => {
-  const cv = document.getElementById('animals'); let g = cv && cv.getContext('2d');
-  if (!g || !window.PCKID_TREES) return;
-  const { sin, cos, PI, hypot, atan2, sqrt, abs, min, max, sign, exp } = Math;
+  // 伺服器和每台裝置都跑這一份，從同一個狀態算出一樣的結果。改了行為要換版本。
+  const VERSION = 'world-1', cv = window.document ? document.getElementById('animals') : null; let g = cv && cv.getContext('2d');
+  if ((window.document && !g) || !window.PCKID_TREES) return;
+  // 各家瀏覽器的 Math.sin 之類最後幾位數可能不同，久了動物就會走散；所以只用加減乘除和開根號自己算
+  const { PI, sqrt, abs, min, max, sign } = Math;
+  const sc = (x, q) => { if (!(x > -1e12 && x < 1e12)) return 0; const n = Math.round(x / (PI / 2)), v = x - n * 1.5707963267341256 - n * 6.077100506506192e-11, z = v * v, k = (((n + q) % 4) + 4) % 4, y = k % 2 ? 1 - z / 2 * (1 - z / 12 * (1 - z / 30 * (1 - z / 56 * (1 - z / 90 * (1 - z / 132 * (1 - z / 182)))))) : v * (1 - z / 6 * (1 - z / 20 * (1 - z / 42 * (1 - z / 72 * (1 - z / 110 * (1 - z / 156)))))); return k > 1 ? -y : y; };
+  const sin = (x) => sc(x, 0), cos = (x) => sc(x, 1), hypot = (x, y, z = 0) => sqrt(x * x + y * y + z * z);
+  const atan = (t) => { if (t < 0) return -atan(-t); if (t > 1) return PI / 2 - atan(1 / t); if (t > .4142135623730951) return PI / 4 + atan((t - 1) / (t + 1)); const z = t * t; let y = 0; for (let i = 25; i > 0; i -= 2) y = 1 / i - z * y; return t * y; };
+  const atan2 = (y, x) => (x > 0 ? atan(y / x) : x < 0 ? atan(y / x) + (y < 0 ? -PI : PI) : y > 0 ? PI / 2 : y < 0 ? -PI / 2 : 0);
+  const exp = (x) => { if (x < -60) return 0; const n = Math.round(x / 0.6931471805599453), v = x - n * 0.6931471805599453; let y = 1; for (let i = 14; i > 0; i--) y = 1 + v / i * y; for (let i = 0; i < abs(n); i++) y = n > 0 ? y * 2 : y / 2; return y; };
+  const soft = (x) => sqrt(x * sqrt(x)); // x 的 0.75 次方
   const R = (d) => d * PI / 180, lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => max(a, min(b, v));
   const ease = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
-  const rnd = (a = 1, b) => (b === undefined ? Math.random() * a : a + Math.random() * (b - a));
-  const pick = (l) => l[Math.floor(rnd(l.length))], chance = (p) => Math.random() < p;
+  // 隨機數也有種子，放在世界的狀態裡
+  let seed = 20261225; const dice = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const rnd = (a = 1, b) => (b === undefined ? dice() * a : a + dice() * (b - a));
+  const pick = (l) => l[Math.floor(rnd(l.length))], chance = (p) => dice() < p;
+  const shuffle = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(rnd(i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
   const noise = (t, s) => sin(t * 1.1 + s) * .5 + sin(t * 2.3 + s * 2.1) * .3 + sin(t * .47 + s * 3.7) * .5;
   const mid = (a, b, t = .5) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
   const rot = (p, a, o = [0, 0], k = 1) => { const c = cos(a), s = sin(a); return [o[0] + k * (p[0] * c - p[1] * s), o[1] + k * (p[0] * s + p[1] * c)]; };
@@ -26,7 +37,7 @@
     return [a[0] + ux * k - uy * m * s, a[1] + uy * k + ux * m * s];
   };
   const fur = (n, L, [x0, y0, x1, y1], ang) => {
-    const p = new Path2D();
+    if (!cv) return null; const p = new Path2D();
     for (let i = 0; i < n; i++) { const x = rnd(x0, x1), y = rnd(y0, y1), a = R(ang + rnd(-16, 16)), l = L * rnd(.6, 1.3); p.moveTo(x, y); p.lineTo(x + cos(a) * l, y + sin(a) * l); }
     return p;
   };
@@ -211,8 +222,9 @@
   };
 
   /* ---------- 世界 ---------- */
-  const TOP = 492, BOT = 549;
-  const W = { t: 0, dt: 0, x0: 0, x1: 1920, all: [], grass: [], voles: [], bits: [], tracks: [], birds: [], scenes: [], log: [], rest: [], sheds: [], count: {}, yr: 0, lt: 0, date: null, m: 0, x: 0, snow: 1, bloom: 0, seen: 0, check: 0, join: 0, dust: '#ffffff', print: '#7f97bd', blade: ['#a08c5c', '#7d7350'] };
+  const TOP = 492, BOT = 549, HZ = 60, DAY = 86400, G = 590; // G：重力，狐狸肩高約 24 單位＝40 公分
+  const flight = (h) => sqrt(8 * h / G); // 跳 h 這麼高，在空中的時間
+  const W = { t: 0, dt: 0, x0: 0, x1: 1920, all: [], grass: [], voles: [], bits: [], tracks: [], birds: [], scenes: [], log: [], rest: [], sheds: [], count: {}, yr: 0, n: 0, epoch: 0, saved: 0, need: 0, m: 0, x: 0, snow: 1, bloom: 0, seen: 0, check: 0, join: 0, dust: '#ffffff', print: '#7f97bd', blade: ['#a08c5c', '#7d7350'] };
   const trees = window.PCKID_TREES.map((t) => ({ x: (t.b[0] + t.b[1]) / 2, y: t.b[3], w: t.b[1] - t.b[0], t }));
   const depth = (y) => .43 + (y - TOP) / (BOT - TOP) * .25;
   const of = (...sp) => W.all.filter((a) => sp.includes(a.sp) && !a.dying && !a.gone);
@@ -223,10 +235,10 @@
   // 被前面的樹遮住多少；互動和吃草都會挑看得到的空地
   const hidden = (x, y, hw) => trees.reduce((n, t) => n + (t.y > y - 1 ? max(0, t.w * .42 + hw - abs(t.x - x)) : 0), 0);
   const clearing = (x, y, hw, ...who) => {
-    let best = [x, y], c = 1e9; for (let i = 0; i < 60; i++) { const X = clamp(x + (i ? rnd(-1, 1) * min(420, i * 14) : 0), W.x0 + hw + 15, W.x1 - hw - 15), Y = i ? rnd(TOP + 5, BOT - 3) : y; let k = abs(X - x) * .35 + abs(Y - y) * .5 + hidden(X, Y, hw) * 5; for (const a of W.all) if (!who.includes(a)) k += max(0, hw + 45 - abs(a.x - X)) * (a.y > Y ? 1.6 : .5); if (k < c) { c = k; best = [X, Y]; } }
+    let best = [x, y], c = 1e9; for (let i = 0; i < 60; i++) { const X = clamp(x + (i ? rnd(-1, 1) * min(420, i * 14) : 0), W.x0 + hw + 15, W.x1 - hw - 15), Y = i ? rnd(TOP + 5, BOT - 3) : y; let k = abs(X - x) * .35 + abs(Y - y) * .5 + hidden(X, Y, hw) * 5 + abs(X - 960) * .012; for (const a of W.all) if (!who.includes(a)) k += max(0, hw + 45 - abs(a.x - X)) * (a.y > Y ? 1.6 : .5); if (k < c) { c = k; best = [X, Y]; } }
     return best;
   };
-  const nice = (f, hw = 30) => { let b, c = 1e9; for (let i = 0; i < 7; i++) { const q = f(), k = hidden(clamp(q[0], W.x0 + 30, W.x1 - 30), q[1], hw); if (k < c) { c = k; b = q; } } return b; };
+  const nice = (f, hw = 30) => { let b, c = 1e9; for (let i = 0; i < 7; i++) { const q = f(), k = hidden(clamp(q[0], W.x0 + 30, W.x1 - 30), q[1], hw) + abs(q[0] - 960) * .012 + W.all.reduce((n, o) => n + (abs(o.x - q[0]) < 55 && abs(o.y - q[1]) < 16 ? 16 : 0), 0); if (k < c) { c = k; b = q; } } return b; };
   const spray = (x, y, n, v, c = W.dust) => { for (let i = 0; i < n; i++) W.bits.push({ x: x + rnd(-4, 4), y, z: 0, vx: rnd(-v, v), vz: rnd(v * .4, v * 1.3), r: rnd(.6, 1.7), l: 1, c }); };
   const puff = (a) => { if (W.snow < .4) return; const n = noseAt(a); W.bits.push({ x: n[0], y: a.y, z: a.y - n[1], vx: a.dir * rnd(4, 9), vz: rnd(2, 6), r: rnd(2, 3.5), l: .9, fog: 1, c: '#dfe8f5' }); };
   const BASE = { deer: { na: 44, nl: 54, hd: 25, ear: 0, chew: 0, pitch: 0, drop: 0, tail: 0, yaw: 0 }, fox: { na: 40, nl: 13.5, hd: 12, yaw: 0, ear: 0, chew: 0, pitch: 0, drop: 0, tail: 0, wag: 0 }, hare: { dn: 0, up: 0, ear: 0, chew: 0, yaw: 0 } };
@@ -255,7 +267,7 @@
     let tv = a.tv, tilt = 0, D = 0, ux = 0, uy = 0; const G_ = a.goal;
     if (G_) {
       const dx = G_.x - a.x, dy = G_.y - a.y; D = hypot(dx, dy * 1.6);
-      if (D < 3) { a.goal = null; tv = 0; if (G_.face) a.dir = G_.face; } else { if (abs(dx) > 6 || abs(dx) > abs(dy)) a.dir = sign(dx) || a.dir; tilt = clamp(atan2(dy * 1.6, abs(dx)), -1.3, 1.3) * clamp((D - 6) / 25, 0, 1); tv = min(G_.sp, D * 2 + 5); ux = dx / D; uy = dy / D; }
+      if (D < (a.sp === 'hare' ? 7 : 3)) { a.goal = null; tv = 0; if (G_.face) a.dir = G_.face; } else { if (abs(dx) > 6 || abs(dx) > abs(dy)) a.dir = sign(dx) || a.dir; tilt = clamp(atan2(dy * 1.6, abs(dx)), -1.3, 1.3) * clamp((D - 6) / 25, 0, 1); tv = min(G_.sp, D * 2 + 5); ux = dx / D; uy = dy / D; }
     }
     // 身體有慣性地轉過去；頭先看過去，背跟著彎，腳原地踏步
     let off = wrap((a.dir > 0 ? PI - tilt : tilt) - a.th); if (abs(off) > 2.3) { if (abs(a.off) < 1.6) a.side = chance(.65) ? 1 : -1; off = abs(off) * (cos(a.th) > 0 ? 1 : -1) * a.side; } a.off = off;
@@ -280,8 +292,8 @@
     const want = (abs(a.v) > 4 && cos(a.off) > .2) || abs(a.om) > 1.5;
     if (a.jump === undefined && want && W.t > (a.nextHop || 0)) { a.jump = 0; a.jv = abs(a.v) > 4 ? max(26, abs(a.v)) : 5; }
     if (a.jump !== undefined) {
-      const T = a.jv > 80 ? .27 : .36; a.jump += dt / T; const u = min(1, a.jump); a.x += a.jv * 1.25 * ux * dt; a.y = clamp(a.y + a.jv * 1.25 * uy * dt, TOP, BOT);
-      a.z = 4 * u * (1 - u) * (a.jv > 80 ? 9 : a.jv < 10 ? 2.5 : 5) * a.k * 2; a.air = sin(PI * u) ** .7 * (a.jv < 10 ? .25 : 1); a.rot = (a.jv < 10 ? 3 : 14) * cos(PI * u);
+      const h = a.jv > 80 ? 6 : a.jv < 10 ? 1.4 : 3.6, T = flight(h); a.jump += dt / T; const u = min(1, a.jump); a.x += a.jv * 1.25 * ux * dt; a.y = clamp(a.y + a.jv * 1.25 * uy * dt, TOP, BOT);
+      a.z = 4 * u * (1 - u) * h; a.air = soft(sin(PI * u)) * (a.jv < 10 ? .25 : 1); a.rot = (a.jv < 10 ? 2 : a.jv > 80 ? 11 : 7) * cos(PI * u);
       if (a.jump >= 1) { a.jump = undefined; a.z = a.air = a.rot = 0; a.nextHop = W.t + (a.jv > 80 ? .03 : rnd(.12, .3)); spray(a.x, a.y, a.jv > 80 ? 4 : 1, 18); W.tracks.push({ x: a.x, y: a.y, r: 1.6 * a.k, l: 1 }); }
     }
   };
@@ -330,12 +342,12 @@
   };
   // 角卡在一起互推，誰力氣大、誰比較有決心就往前
   function* lock(a, b, y) {
-    const low = (q, s) => { q.slow = 7; q.T.na = 4 + 5 * noise(W.t * 1.7, s); q.T.nl = 50; q.T.hd = 84 + 7 * noise(W.t * 2.1, s + 3); q.T.ear = 26; q.T.drop = 5; q.T.pitch = -4; }, gap = () => half(a) + half(b);
+    const low = (q, s) => { q.slow = 7; q.T.na = 4 + 4 * noise(W.t * 1.1, s); q.T.nl = 50; q.T.hd = 84 + 5 * noise(W.t * 1.2, s + 3); q.T.ear = 26; q.T.drop = 5; q.T.pitch = -4 + 3 * noise(W.t * 1.3, s + 7); }, gap = () => half(a) + half(b);
     low(a, a.seed); low(b, b.seed); yield* wait(rnd(.2, .6)); const m = (a.x + b.x) / 2, sp = rnd(110, 170); go(a, m + 60, y, sp, 1); go(b, m - 60, y, sp, -1); yield* until(() => b.x - a.x < gap() + 6, 3); a.goal = b.goal = null; a.v = b.v = 0; let o = (a.x * half(b) + b.x * half(a)) / gap(); note('頂角'); spray(o, y, 24, 44);
-    for (const q of [a, b]) { q.P.pitch = 9; q.P.drop += 6; q.P.nl -= 9; q.hot = W.t + 10; } const o0 = o, will = (q) => q.power + q.nerve * .7, e = W.t + rnd(1.5, 6.5); let v = (will(a) - will(b)) * 50;
+    for (const q of [a, b]) q.hot = W.t + 10; const o0 = o, will = (q) => q.power + q.nerve * .7, e = W.t + rnd(1.5, 6.5); let v = (will(a) - will(b)) * 50;
     while (W.t < e && abs(o - o0) < 130) {
       v += ((will(a) - will(b)) * 34 + 70 * noise(W.t * 1.7, a.seed) - v) * min(1, W.dt * 4); o = clamp(o + v * W.dt, W.x0 + 90, W.x1 - 90); low(a, a.seed); low(b, b.seed); a.wide = b.wide = 2.2;
-      for (const [q, s] of [[a, 1], [b, -1]]) { const tx = o - s * half(q); q.dir = s; q.y += (y - q.y) * min(1, W.dt * 3); q.tv = clamp((tx - q.x) * 6 + v, -110, 110) * s; if (chance(W.dt * 2.2)) { q.P.pitch += rnd(-7, 7); q.P.hd += rnd(-9, 9); } }
+      for (const [q, s] of [[a, 1], [b, -1]]) { const tx = o - s * half(q); q.dir = s; q.y += (y - q.y) * min(1, W.dt * 3); q.tv = clamp((tx - q.x) * 6 + v, -110, 110) * s; }
       if (chance(W.dt * 12)) spray(pick([a, b]).x + rnd(-18, 18), y, 3, 26); const l = o > o0 ? b : a; l.nerve -= W.dt * abs(o - o0) * .0018; if (chance(W.dt * .5 * (1 - l.nerve))) break; yield;
     }
     a.wide = b.wide = 1; return o > o0 ? a : b;
@@ -424,7 +436,7 @@
   }
   function* roam(a, sp) { const far_ = rnd(80, 200 + a.m.curious * 260), d = chance(.65) ? a.dir : -a.dir; relax(a); go(a, ...nice(() => [a.x + d * far_ + rnd(-40, 40), rnd(TOP + 3, BOT)]), sp * rnd(.8, 1.25)); const e = W.t + 20; while (a.goal && W.t < e) { if (chance(W.dt * .05)) { halt(a); note(a.id + ' 改變主意'); return; } yield; } yield* wait(rnd(.2, 1.5)); }
   function* dig(a, p) { // 用前腳刨開雪找地衣和枯草；吃多久、要不要抬頭看都看當下
-    p.on = a; a.food = p; const reach = () => 52 * depth(p.y) * a.size * a.nk ** .5, d = a.x < p.x ? 1 : -1; go(a, p.x - d * reach(), p.y, rnd(16, 30) * (a.mum ? 1.4 : 1), d); relax(a, { na: rnd(20, 44) }); if (!(yield* until(there(a), 25))) return; a.dir = d; yield* wait(rnd(.1, .9));
+    p.on = a; a.food = p; const reach = () => 52 * depth(p.y) * a.size * sqrt(a.nk), d = a.x < p.x ? 1 : -1; go(a, p.x - d * reach(), p.y, rnd(16, 30) * (a.mum ? 1.4 : 1), d); relax(a, { na: rnd(20, 44) }); if (!(yield* until(there(a), 25))) return; a.dir = d; yield* wait(rnd(.1, .9));
     if (p.snow > 0) { a.T.na = 14; a.T.hd = 52; note(a.id + ' 刨雪'); const e = W.t + 6; while (p.snow > .05 && W.t < e) { a.pawTo = noise(W.t * .9, a.seed) > -.45 ? 1 : 0; if (a.pawTo) { if (chance(W.dt * 9)) spray(a.x + a.dir * 14 * a.k, a.y, 2, 16); p.snow = max(0, p.snow - W.dt * .4); } yield; } p.snow = 0; a.pawTo = 0; }
     note(a.id + ' 吃草'); let sx = 0, nx = W.t; while (p.n > .05 && a.n.hunger > .04) { if (W.t > nx) { sx = rnd(-5, 5); nx = W.t + rnd(.8, 3.2); if (chance(.12 + (1 - a.m.bold) * .2)) { a.T.na = rnd(20, 56); a.T.nl = 56; a.T.hd = 26; a.T.yaw = rnd(-.8, .8); const e = W.t + rnd(.6, 3); while (W.t < e) { munch(a); yield; } } } a.slow = 3.4; aim(a, p.x + sx, p.y - 1.5, 72); munch(a); p.n = max(0, p.n - W.dt * .022); a.n.hunger = max(0, a.n.hunger - W.dt * .05); if (chance(W.dt * .02)) break; yield; }
     a.T.chew = 0; relax(a);
@@ -434,12 +446,14 @@
     for (let i = 0; i < 1 + rnd(4); i++) { aim(a, t.x - d * t.w * .24, t.y - rnd(70, 105) * a.k, rnd(-8, 12)); const e = W.t + rnd(.8, 3.4); while (W.t < e) { munch(a); a.n.hunger = max(0, a.n.hunger - W.dt * .025); yield; } } a.T.chew = 0; relax(a);
   }
   function* bed(a, by) { // 趴下來休息、反芻；小鹿會去靠著媽媽
-    if (by) { go(a, by.x - by.dir * 6, by.y + 5, 34, by.dir); if (!(yield* until(there(a), 14)) || !by.lie) return; } else { const [x, y] = nice(() => [a.x + rnd(-90, 90), rnd(TOP + 8, BOT)], 50); go(a, x, y, 22); if (!(yield* until(there(a), 14))) return; } relax(a, a.sp === 'fox' ? { na: 34, hd: 8 } : { na: 40, hd: 24 }); a.lie = 1; note(a.id + ' 趴下休息');
+    if (by) { go(a, by.x - by.dir * 6, by.y + 5, 34, by.dir); if (!(yield* until(there(a), 14)) || !by.lie) return; } else { const [x, y] = nice(() => [a.x + rnd(-90, 90), rnd(TOP + 8, BOT)], 50); go(a, x, y, 22); if (!(yield* until(there(a), 14))) return; } relax(a, a.sp === 'fox' ? { na: 34, hd: 8 } : { na: 40, hd: 24 }); a.lie = 1; note(a.id + ' 趴下休息'); yield* laze(a, by);
+  }
+  function* laze(a, by) {
     const e = W.t + rnd(12, 45); while (W.t < e && a.n.hunger < .97) { a.T.chew = a.sp === 'deer' && !a.shut && noise(W.t * .4, a.seed) > -.2 ? .8 * max(0, sin(W.t * 5 + a.seed)) : 0; if (chance(W.dt * .16)) relax(a, (a.shut = +chance(.4)) ? a.sp === 'fox' ? { na: rnd(-34, -20), hd: 4, ear: 10 } : { na: rnd(-20, -4), hd: rnd(20, 40), ear: 10, yaw: rnd(-.6, .6) } : { na: rnd(34, 58), hd: rnd(14, 30), yaw: rnd(-.8, .8) }); if (by && !by.lie && chance(W.dt * .5)) break; yield; }
     a.T.chew = 0; a.lie = 0; a.shut = 0; relax(a); yield* until(() => a.down < .05, 3); yield* wait(rnd(.3, 1.2));
   }
   function* caper(a) { // 小鹿自己亂跑亂跳，媽媽不一定理牠
-    const m = a.mum || a; a.turn = 5; note(a.id + ' 跑跳'); while (a.n.fun > .15) { a.n.fun -= rnd(.08, .25); go(a, m.x + rnd(-150, 150), m.y + rnd(-14, 14), rnd(70, 125)); while (a.goal) { if (!a.z && a.run > .5 && chance(W.dt * 1.8)) { let u = 0; const h = rnd(8, 17); while (u < 1) { u += W.dt / .45; a.z = 4 * u * (1 - u) * h; a.T.pitch = 16 * cos(PI * u); yield; } a.z = 0; a.T.pitch = 0; spray(a.x, a.y, 5, 20); } if (chance(W.dt * .3)) halt(a); yield; } if (chance(.4)) { relax(a, { pitch: -14, na: 20, hd: 10, tail: 50 }); yield* wait(rnd(.3, .9)); relax(a); } } a.turn = a.turn0;
+    const m = a.mum || a; a.turn = 5; note(a.id + ' 跑跳'); while (a.n.fun > .15) { a.n.fun -= rnd(.08, .25); go(a, m.x + rnd(-150, 150), m.y + rnd(-14, 14), rnd(70, 125)); while (a.goal) { if (!a.z && a.run > .5 && chance(W.dt * 1.8)) { let u = 0; const h = rnd(9, 15); while (u < 1) { u = min(1, u + W.dt / flight(h)); a.z = 4 * u * (1 - u) * h; a.T.pitch = 12 * cos(PI * u); yield; } a.z = 0; a.T.pitch = 0; spray(a.x, a.y, 5, 20); } if (chance(W.dt * .3)) halt(a); yield; } if (chance(.4)) { relax(a, { pitch: -14, na: 20, hd: 10, tail: 50 }); yield* wait(rnd(.3, .9)); relax(a); } } a.turn = a.turn0;
   }
   function* sniff(a) { const t = W.tracks.length && chance(.6) ? pick(W.tracks) : null; if (t && far(a, t) < 300) go(a, t.x, t.y, 38); else go(a, a.x + a.dir * rnd(20, 80), a.y + rnd(-10, 10), 30); relax(a, { na: -8, hd: 30 }); yield* until(there(a), 9); const e = W.t + rnd(.6, 3); while (W.t < e) { a.slow = 6; aim(a, a.x + a.dir * (22 + 5 * sin(W.t * 3)) * a.k, a.y - 1, 48); yield; } relax(a); }
   function* nibble(a) { const p = pick(tuft(a)); if (!p) return void (yield* watch(a)); const d = a.x < p.x ? 1 : -1; go(a, p.x - d * 14 * a.k, p.y + 1, rnd(26, 42), d); relax(a); if (!(yield* until(there(a), 14))) return; a.T.dn = 1; note(a.id + ' 吃草'); while (p.n > .08 && a.n.hunger > .05) { munch(a); p.n = max(0, p.n - W.dt * .008); a.n.hunger = max(0, a.n.hunger - W.dt * .06); if (chance(W.dt * (.15 + (1 - a.m.bold) * .3))) { a.T.dn = 0; a.T.up = 1; a.T.ear = -12; const q = W.t + rnd(.5, 2.6); while (W.t < q) { munch(a); yield; } a.T.up = 0; a.T.dn = 1; } if (chance(W.dt * .03)) break; yield; } relax(a); }
@@ -465,8 +479,9 @@
       if (!a.mum && !of('fox').some((c) => c.mum === a) && ready(a, 'out')) o.push([.25 + (1 - m.social) * .3, '離開', function* () { rest_(a, 'out', 40, 110); a.goal = { x: chance(.5) ? W.x0 - 90 : W.x1 + 90, y: rnd(TOP + 6, BOT), sp: 48 }; relax(a); yield* until(there(a), 22); yield* wait(rnd(4, 12)); }]);
       const v = nearest(a, W.voles.filter((q) => W.t > q.gone && far(a, q) < 420)), h = nearest(a, others(a, 460, 'hare').filter(free)), f = nearest(a, others(a, 650).filter((q) => free(q))), kid = !grown(a), kin = f && (kid || !grown(f) || f.mum === a || a.mum === f);
       o.push([n.tired * 1.2 - n.hunger * .2, '休息', () => bed(a)]); if (a.mum && far(a, a.mum) > 90) o.push([1.3, '跟媽媽', function* () { relax(a); go(a, a.mum.x + rnd(-50, 50), a.mum.y + rnd(-8, 8), rnd(40, 80)); yield* until(there(a), 9); }]);
-      if (v && a.age > .3 && ready(a, 'mouse')) o.push([n.hunger * 1.1 + .1, '田鼠', () => { rest_(a, 'mouse', 25, 70); start('捕田鼠', mousing(a, v), a); return wait(0); }]);
-      if (h && !kid && ready(a, 'hunt')) o.push([n.hunger * .9 + m.bold * .35, '野兔', () => { rest_(a, 'hunt', 16, 45); start('獵野兔', hunt(a, h), a, h); return wait(0); }]);
+      const busy = of('fox').find((q) => q !== a && q.scene === '捕田鼠' && far(a, q) < 190); if (busy) o.push([3, '走開', function* () { relax(a); const d = sign(a.x - busy.x) || 1, x = a.x + d * rnd(140, 240); go(a, x < W.x0 + 30 || x > W.x1 - 30 ? busy.x - d * rnd(200, 300) : x, a.y + rnd(-14, 14), 46); yield* until(there(a), 9); }]);
+      if (v && a.age > .3 && ready(a, 'mouse') && !others(a, 130, 'fox').length) o.push([n.hunger * 1.1 + .1, '田鼠', () => { rest_(a, 'mouse', 25, 70); start('捕田鼠', mousing(a, v), a); return wait(0); }]);
+      if (h && !kid && ready(a, 'hunt')) o.push([n.hunger * .9 + m.bold * .35, '野兔', () => { rest_(a, 'hunt', 60, 180); start('獵野兔', hunt(a, h), a, h); return wait(0); }]);
       if (f && ready(a, 'fox')) o.push([kin ? 0 : m.temper * .7 + .2, '趕走對方', () => { rest_(a, 'fox', 22, 60); return seek(a, f, 'fight', '狐狸爭地盤', duel); }], [n.fun * .8 + m.social * .2 + kid * .5, '玩', () => { rest_(a, 'fox', kid ? 8 : 30, kid ? 20 : 70); return seek(a, f, 'play', '狐狸玩耍', romp); }], [n.lonely * .5, '打招呼', () => { rest_(a, 'fox', 20, 50); return seek(a, f, 'greet', '狐狸打招呼', greet); }]);
       return o;
     },
@@ -479,17 +494,18 @@
   const TIRING = new Set(['搶食', '較勁', '跑跳', '野兔', '趕走對方', '玩', '打架', '離開']);
   function* think(a) { for (;;) { const l = IDEAS[a.sp](a).map((o) => [o[0] + rnd(.4) - (a.want === o[1] ? .3 : 0) + (TIRING.has(o[1]) ? -1.3 : o[1] === '休息' || o[1] === '縮著' ? 1.1 : 0) * (a.frail || 0), o[1], o[2]]).sort((p, q) => q[0] - p[0])[0]; a.want = l[1]; yield* l[2](); if (!a.scene) { drop(a); a.lie = 0; } yield; } }
   const LIFE = { deer: think, fox: think, hare: think };
+  function* then(a, first) { yield* first; if (!a.scene) { drop(a); a.lie = 0; } yield* think(a); }
 
   /* ---------- 四季和一生 ---------- */
-  const YEAR = 300, TURN = [[2.6, 3.6], [5.3, 6.3], [8.3, 9.3], [10.5, 11.5]]; // 停留 5 分鐘內大約會遇到多少事；季節照實際日期，月份 0 是一月初
+  const TURN = [[2.6, 3.6], [5.3, 6.3], [8.3, 9.3], [10.5, 11.5]]; // 季節照實際日期（台灣時間），月份 0 是一月初
   const tone = (l) => { const i = Math.floor(W.x) % 4; return mix(l[i], l[(i + 1) % 4], W.x % 1); };
   const season = (dt) => {
-    W.lt += dt / YEAR; if (W.t >= W.seen) { const d = W.date || new Date(), y = d.getFullYear(), k = d.getMonth(); W.m = k + (d.getDate() - 1 + d.getHours() / 24) / new Date(y, k + 1, 0).getDate(); W.yr = y + W.m / 12; } W.x = TURN.reduce((s, [a, b]) => s + ease((W.m - a) / (b - a)), 0) % 4; W.snow = W.x < 1 ? 1 - W.x : W.x > 3 ? W.x - 3 : 0; W.bloom = clamp(W.x < 1.5 ? (W.x - .55) * 2.2 : (2.7 - W.x) * 1.6, 0, 1);
-    if (W.t < W.seen) return; W.seen = W.t + .2; W.dust = tone(['#ffffff', '#8fae72', '#8a9a5c', '#b0905a']); W.print = tone(['#7f97bd', '#6a955c', '#4f7f48', '#93794a']); W.blade = [tone(['#a08c5c', '#6fa34c', '#4f8a3f', '#b08a45']), tone(['#7d7350', '#4f8a45', '#3b7038', '#8c6a38'])]; window.PCKID_SEASON?.(W.x);
+    if (W.t >= W.seen) { const d = new Date(W.epoch + W.t * 1000 + 288e5), y = d.getUTCFullYear(), k = d.getUTCMonth(); W.m = k + (d.getUTCDate() - 1 + d.getUTCHours() / 24) / new Date(Date.UTC(y, k + 1, 0)).getUTCDate(); W.yr = y + W.m / 12; } W.x = TURN.reduce((s, [a, b]) => s + ease((W.m - a) / (b - a)), 0) % 4; W.snow = W.x < 1 ? 1 - W.x : W.x > 3 ? W.x - 3 : 0; W.bloom = clamp(W.x < 1.5 ? (W.x - .55) * 2.2 : (2.7 - W.x) * 1.6, 0, 1);
+    if (W.t < W.seen) return; W.seen = W.t + .2; W.dust = tone(['#ffffff', '#8fae72', '#8a9a5c', '#b0905a']); W.print = tone(['#7f97bd', '#6a955c', '#4f7f48', '#93794a']); W.blade = [tone(['#a08c5c', '#6fa34c', '#4f8a3f', '#b08a45']), tone(['#7d7350', '#4f8a45', '#3b7038', '#8c6a38'])];
   };
   const BIG = () => W.x1 - W.x0 > 800, cap = (sp) => ({ deer: [5, 7], fox: [3, 4], hare: [4, 6] })[sp][+BIG()];
   const since = (m) => (W.m - m + 12) % 12, grown = (a) => a.age > { deer: 1.5, fox: .6, hare: .4 }[a.sp], armed = (a) => a.antler > .3 && !a.velvet;
-  const gone = (a) => { a.gone = 1; for (const b of W.all) { if (b.mum === a) b.mum = null; b.mem.delete(a); } };
+  const gone = (a) => { drop(a); a.gone = 1; for (const b of W.all) { if (b.mum === a) b.mum = null; if (b.kin === a) b.kin = null; b.mem.delete(a); } };
   // 體型、比例、毛色和鹿角都跟著年紀與季節改變
   const SMALL = { deer: [.42, .92], fox: [.42, 5], hare: [.38, 6] };
   const grow = (a) => {
@@ -504,7 +520,7 @@
   };
   const sp_ = { deer: 4.9, fox: 3.1 };
   const born = (a, sex, age) => { // 每一隻出生時就決定自己的體型、毛色和大概能活多久
-    a.sex = sex; a.age = age; a.full = a.size; a.belly0 = a.belly || 1; a.nk0 = a.nk; a.hs0 = a.hs; a.shag0 = a.shag || 0; a.rack = a.antler || .6; a.tn = a.tines || 4; a.antler = 0; a.ill = 0; a.preg = 0; a.due = { deer: rnd(4.4, 5.5), fox: rnd(2.9, 3.3), hare: 0 }[a.sp]; a.last = Infinity; a.at = W.t + rnd(20, 110); if (age > .7 && !a.mum && sp_[a.sp]) { const f = since(sp_[a.sp] + rnd(-.3, .3)) / 12; a.age = max(0, Math.round(age - f)) + f; if (!grown(a)) a.age++; } a.span = { deer: sex === 'f' ? rnd(11, 15) : rnd(8, 12), fox: rnd(3, 6), hare: rnd(2.5, 5) }[a.sp]; a.span = max(a.span, a.age + .5);
+    a.sex = sex; a.age = age; a.full = a.size; a.belly0 = a.belly || 1; a.nk0 = a.nk; a.hs0 = a.hs; a.shag0 = a.shag || 0; a.rack = a.antler || .6; a.tn = a.tines || 4; a.antler = 0; a.ill = 0; a.preg = 0; a.due = { deer: rnd(4.4, 5.5), fox: rnd(2.9, 3.3), hare: 0 }[a.sp]; if (age > .7 && !a.mum && sp_[a.sp]) { const f = since(sp_[a.sp] + rnd(-.3, .3)) / 12; a.age = max(0, Math.round(age - f)) + f; if (!grown(a)) a.age++; } a.span = { deer: sex === 'f' ? rnd(11, 15) : rnd(8, 12), fox: rnd(3, 6), hare: rnd(2.5, 5) }[a.sp]; a.span = max(a.span, a.age + .5);
     const c = a.C, tint = (to, t, o = {}) => { const q = {}; for (const k in c) q[k] = mix(c[k], to, t); return Object.assign(q, o); }; a.C0 = c; a.C1 = a.sp === 'deer' ? tint('#5d3f2c', .55, { rump: c.rump, neck: mix(mix(c.b, '#5d3f2c', .5), c.neck || c.b, .3) }) : a.sp === 'hare' && a.look !== 'brown' ? { ...LOOK.brown().C } : c; a.C2 = a.sp === 'deer' ? tint('#9a6238', .55, { rump: c.rump }) : a.sp === 'fox' ? tint('#6b5648', .6) : a.C1; grow(a); return a;
   };
   const add = (sp, look, sex, age, o) => { W.count[sp] = (W.count[sp] || 0) + 1; const a = born(make(sp, { look, turn: { deer: 3.3, fox: 5, hare: 7 }[sp], id: { deer: '馴鹿', fox: '狐狸', hare: '野兔' }[sp] + W.count[sp], ...o }), sex, age); a.k = depth(a.y) * a.size; W.all.push(a); return a; };
@@ -521,7 +537,7 @@
     relax(c, { na: 10, hd: 20, ear: 24 }); yield* wait(rnd(5, 7)); relax(c, { na: 44 }); yield* wait(rnd(1, 2));
     for (let i = 0; i < 1 + rnd(3); i++) { c.lie = rnd(.35, .6); note(c.id + ' 想站起來'); yield* wait(rnd(.8, 1.4)); c.lie = 1; yield* wait(rnd(.6, 1.6)); } c.lie = 0; c.wide = 2; const e = W.t + 4; while (W.t < e) { c.T.pitch = 5 * noise(W.t * 2.4, c.seed); yield; } c.wide = 1; c.T.pitch = 0; c.wet = 0; c.n.hunger = .9; yield* nurse(c);
   }
-  function* nurse(c) { const m = c.mum; if (!m || m.dying) return; const at = () => [m.x + m.dir * 8 * m.k, m.y + 2.4]; go(c, ...at(), 40, -m.dir); if (!(yield* until(there(c), 10)) || c.mum !== m) return; if (free(m) && !m.lie && !m.preg) { m.life = (function* () { halt(m); relax(m, { na: 46 }); yield* wait(rnd(6, 11)); })(); } note(c.id + ' 喝奶'); const e = W.t + rnd(4, 10); while (W.t < e && c.mum === m && far(c, m) < 60 && !m.goal) { c.dir = -m.dir; c.slow = 5; aim(c, m.x + m.dir * 24 * m.k, m.y - 48 * m.k + 1.6 * abs(sin(W.t * 5)), -14); c.T.tail = 40; c.n.hunger = max(0, c.n.hunger - W.dt * .12); yield; } relax(c); }
+  function* nurse(c) { const m = c.mum; if (!m || m.dying) return; const at = () => [m.x + m.dir * 8 * m.k, m.y + 2.4]; go(c, ...at(), 40, -m.dir); if (!(yield* until(there(c), 10)) || c.mum !== m) return; if (free(m) && !m.lie && !m.preg) { m.life = (function* () { halt(m); relax(m, { na: 46 }); yield* wait(rnd(6, 11)); })(); } note(c.id + ' 喝奶'); const e = W.t + rnd(4, 10); while (W.t < e && c.mum === m && far(c, m) < 60 && !m.goal) { c.dir = -m.dir; c.slow = 5; aim(c, m.x + m.dir * 24 * m.k, m.y - 48 * m.k + 1.4 * sin(W.t * 2.4), -14); c.T.tail = 40; c.n.hunger = max(0, c.n.hunger - W.dt * .12); yield; } relax(c); }
   // 狐狸在洞裡生，小狐狸大一點才跟著媽媽出來
   function* den(a) { note(a.id + ' 回洞裡生產'); const s = a.x > (W.x0 + W.x1) / 2 ? 1 : -1; relax(a); a.goal = { x: s > 0 ? W.x1 + 90 : W.x0 - 90, y: a.y, sp: 48 }; yield* until(there(a), 40); yield* wait(rnd(8, 20)); const n = clamp(cap('fox') - of('fox').length, 0, 1 + Math.floor(rnd(3))); a.preg = 0; for (let i = 0; i < n; i++) { const sex = chance(.5) ? 'm' : 'f'; add('fox', looks('fox', sex), sex, since(3.1) / 12, { x: a.x + s * (14 + i * 16), y: clamp(a.y + rnd(-8, 8), TOP + 4, BOT), mum: a, dir: -s }); } if (n) note(a.id + ' 帶小狐狸出來'); go(a, a.x - s * rnd(230, 340), rnd(TOP + 10, BOT), 34); yield* until(there(a), 20); yield* wait(2); }
   function* litter(a) { const p = pick(tuft(a)); if (p) { go(a, p.x, p.y - 2, 34); yield* until(there(a), 12); } relax(a, { dn: .25, ear: 26 }); yield* wait(rnd(3, 5)); const n = clamp(cap('hare') - of('hare').length, 0, 1 + Math.floor(rnd(2))); for (let i = 0; i < n; i++) add('hare', a.look, chance(.5) ? 'm' : 'f', .02, { x: a.x + rnd(-14, 14), y: a.y - 1 - i, mum: a }); if (n) note(a.id + ' 生小兔'); relax(a); yield* wait(rnd(1, 3)); }
@@ -530,7 +546,7 @@
   // 死亡：走到安靜的地方趴下，呼吸慢慢停；同伴會過來聞一聞。之後雪或草慢慢蓋上去，那裡的花草會長得比較好
   function* fade(a) {
     note(a.id + ' 走不動了'); const [x, y] = nice(() => [a.x + rnd(-110, 110), rnd(TOP + 8, BOT - 4)], 70), F = a.sp === 'fox', H = a.sp === 'hare'; relax(a, H ? { ear: 26 } : { na: F ? 14 : 16, hd: 24, ear: 18 }); go(a, x, y, H ? 22 : 15); yield* until(there(a), 16); halt(a); if (H) relax(a, { dn: .4, ear: 30 }); else { a.lie = 1; relax(a, { na: F ? 20 : 26, hd: 20, ear: 16 }); } yield* wait(rnd(4, 7));
-    if (H) relax(a, { dn: .62, ear: 40 }); else relax(a, { na: F ? -34 : -31, hd: F ? 0 : 6, ear: 20 }); a.slow = .7; yield* wait(4); a.shut = 1; const e = W.t + 7; while (W.t < e) { a.breath = (e - W.t) / 7; yield; } a.breath = 0; a.dead = W.t; note(a.id + ' 死去'); W.rest.push({ x: a.x, y: a.y, k: a.k * { deer: 1, fox: .62, hare: .45 }[a.sp], t: W.t + 16, yr: W.lt, b: Array.from({ length: 26 }, () => [rnd(-46, 46), rnd(6, 15), rnd(-4, 4), rnd(.7, 1.2), pick(['#f3e9ff', '#ffd76a', '#f2a7b8', '#ffffff']), rnd()]) });
+    if (H) relax(a, { dn: .62, ear: 40 }); else relax(a, { na: F ? -34 : -31, hd: F ? 0 : 6, ear: 20 }); a.slow = .7; yield* wait(4); a.shut = 1; const e = W.t + 7; while (W.t < e) { a.breath = (e - W.t) / 7; yield; } a.breath = 0; a.dead = W.t; note(a.id + ' 死去'); W.rest.push({ x: a.x, y: a.y, k: a.k * { deer: 1, fox: .62, hare: .45 }[a.sp], t: W.t + 16, b: Array.from({ length: 26 }, () => [rnd(-46, 46), rnd(6, 15), rnd(-4, 4), rnd(.7, 1.2), pick(['#f3e9ff', '#ffd76a', '#f2a7b8', '#ffffff']), rnd()]) });
     for (const b of of(a.sp)) if (b !== a && !b.scene && !b.fear && far(a, b) < 420 && (b.mum === a || a.mum === b || chance(.55))) { drop(b); halt(b); b.lie = 0; b.life = visit(b, a); } gone2(a); for (;;) yield;
   }
   const gone2 = (a) => { for (const b of W.all) if (b.mum === a) { b.kin = a; b.mum = null; } };
@@ -538,23 +554,28 @@
 
   // 每隔一下檢查：年紀、懷孕、生病、離家、搬來
   const life = (dt) => {
-    if (W.t < W.check) return; const dy = (W.t - W.check + .25) / YEAR; W.check = W.t + .25; const winter = W.snow > .5 ? 1.8 : 1, busy = W.all.some((a) => a.dying);
+    if (W.t < W.check) return; const dd = (W.t - W.check + .25) / DAY; W.check = W.t + .25; const winter = W.snow > .5 ? 1.8 : 1, busy = W.all.some((a) => a.dying);
     for (const a of W.all) {
-      if (a.dead) { if (W.t > a.dead + 52) gone(a); continue; } a.age += dy * YEAR / 31557600; if (W.t > a.last) a.span = a.age; grow(a); if (a.dying) continue; const n = of(a.sp).length, calm = !a.scene && !a.fear && inView(a), y = Math.floor(W.yr);
+      if (a.dead) { if (W.t > a.dead + 52) gone(a); continue; } a.age += dd / 365.25; grow(a); if (a.dying) continue; const n = of(a.sp).length, calm = !a.scene && !a.fear && inView(a), y = Math.floor(W.yr);
       if (a.mum && (a.age > { deer: .93, fox: .6, hare: .12 }[a.sp])) a.mum = null;
-      if (a.sick) { a.ill += (a.sick.sev - a.ill) * .06; if (W.lt > a.sick.end) { const lost = a.sick.sev * (.45 + a.old + (a.age < .3 ? .3 : 0)) > rnd(.35, 1.2); a.sick = null; if (lost) a.span = a.age; else { a.well = 1; note(a.id + ' 病好了'); } } } else { a.ill = max(0, a.ill - .01); if (chance(dy * (.06 + a.old * .4) * winter * (1 + (a.n.hunger > .9) * .6))) { a.sick = { sev: rnd(.35, 1), end: W.lt + rnd(.1, .3) }; note(a.id + ' 生病'); } }
+      if (a.sick) { a.ill += (a.sick.sev - a.ill) * .06; if (W.t > a.sick.end) { const lost = chance(a.sick.sev * (.06 + .6 * a.old + (a.age < .3 ? .15 : 0))); a.sick = null; if (lost) a.span = a.age; else { a.well = 1; note(a.id + ' 病好了'); } } } else { a.ill = max(0, a.ill - .01); if (chance(dd * (.03 + a.old * .12) * winter * (1 + (a.n.hunger > .9) * .6))) { a.sick = { sev: rnd(.35, 1), end: W.t + rnd(6, 40) * 3600 }; note(a.id + ' 生病'); } }
       if (a.age >= a.span && !busy && calm && !W.all.some((q) => q.dying)) { a.dying = 1; a.preg = 0; drop(a); halt(a); a.lie = 0; a.life = fade(a); continue; } if (a.age > a.span + .1 && !inView(a) && !a.scene) { gone(a); continue; }
       const mate = a.sex === 'f' && a.ill < .3 && of(a.sp).some((b) => b.sex === 'm' && grown(b));
-      if (a.sp === 'deer') { if (mate && a.age > 1.8 && W.m > 9.3 && W.m < 10 && a.asked !== y) { a.asked = y; a.calved = 0; if (chance(n + of('deer').filter((b) => b.preg).length < cap('deer') ? .85 : 0)) a.preg = .01; } if (a.preg) { a.preg = clamp(since(9.2) / 7.6, .01, 1); if (W.m > a.due && W.m < 6.3 && W.t > a.at && calm && a.labor !== a.life) { drop(a); a.lie = a.shut = 0; a.life = a.labor = birth(a); } else if (W.m > 8.4 && W.m < 9) a.preg = 0; } if (W.m > 8.4 && W.m < 8.6) a.calved = 0; }
-      if (a.sp === 'fox') { if (mate && a.age > .8 && W.m > .8 && W.m < 1.6 && a.asked !== y && n < cap('fox')) { a.asked = y; if (chance(.8)) a.preg = .01; } if (a.preg && W.m < 6) { a.preg = clamp((W.m - 1) / 2, .01, 1); if (W.m > 3.7 && W.t > a.at && !a.scene && !a.fear && a.labor !== a.life) { drop(a); a.lie = a.shut = 0; a.life = a.labor = den(a); } } else if (W.m > 6 && W.m < 8) a.preg = 0; }
-      if (a.sp === 'hare' && mate && grown(a) && W.m > 3.6 && W.m < 7.6 && n < cap('hare') && calm && ready(a, 'litter')) { rest_(a, 'litter', 45, 90); drop(a); a.life = litter(a); }
-      if (calm && !a.mum && !a.preg && ((a.sp === 'fox' && n > 2 && a.age > .5 && a.age < 1.2 && W.m > 8.6 && W.m < 11) || (a.sp === 'hare' && n > 3 && a.age < 1 && W.m > 8.6) || (a.sp === 'deer' && n > cap('deer') - 2 && a.age > .93 && a.age < 3.2 && W.m > 3 && W.m < 4.2) || (a.sp === 'deer' && n > cap('deer') && a.age > .93 && W.m > 8)) && !W.all.some((q) => q.leaving > W.t) && chance(dy * (n > cap(a.sp) ? 25 : 9))) { drop(a); a.life = depart(a); }
+      if (a.sp === 'deer') { if (mate && a.age > 1.8 && W.m > 9.3 && W.m < 10 && a.asked !== y) { a.asked = y; a.calved = 0; if (chance(n + of('deer').filter((b) => b.preg).length < cap('deer') ? .85 : 0)) a.preg = .01; } if (a.preg) { a.preg = clamp(since(9.2) / 7.6, .01, 1); if (W.m > a.due && W.m < 6.3 && calm && a.labor !== a.life) { drop(a); a.lie = a.shut = 0; a.life = a.labor = birth(a); } else if (W.m > 8.4 && W.m < 9) a.preg = 0; } if (W.m > 8.4 && W.m < 8.6) a.calved = 0; }
+      if (a.sp === 'fox') { if (mate && a.age > .8 && W.m > .8 && W.m < 1.6 && a.asked !== y && n < cap('fox')) { a.asked = y; if (chance(.8)) a.preg = .01; } if (a.preg && W.m < 6) { a.preg = clamp((W.m - 1) / 2, .01, 1); if (W.m > a.due + .9 && !a.scene && !a.fear && a.labor !== a.life) { drop(a); a.lie = a.shut = 0; a.life = a.labor = den(a); } } else if (W.m > 6 && W.m < 8) a.preg = 0; }
+      if (a.sp === 'hare' && mate && grown(a) && W.m > 3.6 && W.m < 7.6 && n < cap('hare') && calm && ready(a, 'litter')) { rest_(a, 'litter', 25 * DAY, 45 * DAY); drop(a); a.life = litter(a); }
+      if (calm && !a.mum && !a.preg && ((a.sp === 'fox' && n > 2 && a.age > .5 && a.age < 1.2 && W.m > 8.6 && W.m < 11) || (a.sp === 'hare' && n > 3 && a.age < 1 && W.m > 8.6) || (a.sp === 'deer' && n > cap('deer') - 2 && a.age > .93 && a.age < 3.2 && W.m > 3 && W.m < 4.2) || (a.sp === 'deer' && n > cap('deer') && a.age > .93 && W.m > 8)) && !W.all.some((q) => q.leaving > W.t) && chance(dd * (n > cap(a.sp) ? 1.5 : .12))) { drop(a); a.life = depart(a); }
     }
-    if (W.t > W.join) { W.join = W.t + 9; for (const [sp, sex, k, age] of [['deer', 'm', 1, 3], ['deer', 'f', BIG() ? 2 : 1, 3], ['fox', 'm', BIG() ? 1 : 0, 1], ['fox', 'f', 1, 1], ['hare', 'f', 1, .7], ['hare', 'm', 1, .7]]) if (of(sp).filter((a) => a.sex === sex && (grown(a) || a.age > .9)).length < k && of(sp).length < cap(sp) + 1) { const s = chance(.5), a = add(sp, looks(sp, sex), sex, age * rnd(.9, 1.5), { x: s ? W.x0 - 80 : W.x1 + 80, y: rnd(TOP + 6, BOT) }); go(a, s ? W.x0 + rnd(80, 200) : W.x1 - rnd(80, 200), a.y, 40); note(a.id + ' 來到這裡'); a.life = (function* () { yield* until(there(a), 20); })(); break; } }
+    // 少了一隻，過幾個小時才會有別的動物走進來；年紀有大有小
+    let lack = null; for (const [sp, sex, k, age] of [['deer', 'm', 1, 3], ['deer', 'f', 2, 3], ['fox', 'm', 1, 1], ['fox', 'f', 1, 1], ['hare', 'f', 1, .7], ['hare', 'm', 2, .7]]) if (of(sp).filter((a) => a.sex === sex && (grown(a) || a.age > .9)).length < k && of(sp).length < cap(sp) + 1) { lack = [sp, sex, age]; break; }
+    if (!lack) W.need = 0; else if (!W.need) W.need = W.t + rnd(1, 7) * 3600; else if (W.t > W.need) {
+      W.need = 0; const [sp, sex, age] = lack, s = chance(.5), a = add(sp, looks(sp, sex), sex, age * rnd(.9, 2), { x: s ? W.x0 - 80 : W.x1 + 80, y: rnd(TOP + 6, BOT) }); if (chance(.3)) a.span = max(a.age * 1.03, a.span * .4);
+      go(a, s ? W.x0 + rnd(200, 600) : W.x1 - rnd(200, 600), a.y, 40); note(a.id + ' 來到這裡'); a.life = (function* () { yield* until(there(a), 40); })();
+    }
     W.all = W.all.filter((a) => !a.gone);
   };
   const drawRest = (r) => { // 蓋上去的雪或花草
-    const u = clamp((W.t - r.t) / 34, 0, 1), old = clamp((W.lt - r.yr - .6) / .5, 0, 1), k = r.k; if (!u || old >= 1) return;
+    const u = clamp((W.t - r.t) / 34, 0, 1), old = clamp(((W.t - r.t) / DAY - 3) / 1.5, 0, 1), k = r.k; if (!u || old >= 1) return;
     if (W.snow > .02) { const h = 15 * k * ease(u) * (1 - old) * (1 - .55 * clamp((W.t - r.t - 34) / 40, 0, 1)); g.globalAlpha = W.snow; blob([[r.x - 58 * k, r.y + 1.5], [r.x - 34 * k, r.y - h * .7], [r.x - 4 * k, r.y - h], [r.x + 30 * k, r.y - h * .75], [r.x + 56 * k, r.y + 1.5], [r.x, r.y + 3.5 * k]], '#eaf1f8', W.snow); }
     const v = (1 - W.snow) * (1 - old) * u; if (v > .03) { g.lineCap = 'round'; r.b.forEach(([x, h, l, w, c, z], i) => { const t = clamp(v * 1.6 - z * .6, 0, 1), q = 1.7 * k, tx = r.x + (x + l) * k + noise(W.t * .8, i) * .8, ty = r.y + (i % 3) - h * q * t; g.strokeStyle = W.blade[i % 2]; g.lineWidth = w * q; g.beginPath(); g.moveTo(r.x + x * k, r.y + (i % 3)); g.quadraticCurveTo(r.x + (x + l * .3) * k, r.y - h * q * t * .6, tx, ty); g.stroke(); if (W.bloom > .05 && i % 2) { g.fillStyle = c; g.globalAlpha = W.bloom; g.beginPath(); g.arc(tx, ty, 2.3 * q * t * .7, 0, 7); g.fill(); g.globalAlpha = 1; } }); }
   };
@@ -562,13 +583,15 @@
 
   /* ---------- 捕獵和保護 ---------- */
   function* mousing(a, v) { // 聽雪下的田鼠，跳起來頭下腳上鑽進雪裡
-    const d = a.x < v.x ? 1 : -1; relax(a); go(a, v.x - d * 74, v.y, 40, d); if (!(yield* until(there(a), 14))) return; v.still = W.t + 9;
+    const d = a.x < v.x ? 1 : -1; relax(a); go(a, v.x - d * 58, v.y, 40, d); if (!(yield* until(there(a), 14))) return; v.still = W.t + 9;
     relax(a, { na: 52, hd: 34, ear: -10 }); note('狐狸聽聲音'); for (let i = 0; i < 3; i++) { a.T.hd = rnd(24, 46); a.T.ear = rnd(-22, 4); yield* wait(rnd(.5, 1.1)); }
     if (abs(v.x - a.x) > 130 || W.t < v.gone) { note('田鼠早就走了'); relax(a); return; }
-    a.dir = v.x > a.x ? 1 : -1; a.T.drop = 8; a.T.na = 20; a.T.wag = 8; yield* wait(.55); a.T.drop = 0;
-    const x0 = a.x, x1 = v.x - a.dir * 38 * a.k, y0 = a.y; let u = 0; note('狐狸撲雪'); spray(a.x, a.y, 8, 26); while (u < 1) { u = min(1, u + W.dt / .68); a.x = lerp(x0, x1, u); a.y = lerp(y0, v.y, u); a.z = 4 * u * (1 - u) * 34; a.rot = lerp(34, -58, ease(u * 1.05)); a.tuck = sin(PI * u) ** .6; a.T.na = lerp(40, 5, u); a.T.tail = lerp(-10, 40, u); a.clip = u > .8 ? 1 : 0; yield; }
-    a.z = 0; a.tuck = 0; spray(a.x + a.dir * 34 * a.k, a.y, 34, 46); const got = chance(.5), e = W.t + rnd(.9, 1.6); while (W.t < e) { a.rot = -56 + 5 * sin(W.t * 13); a.T.wag = 22; if (chance(W.dt * 14)) spray(a.x + a.dir * 34 * a.k, a.y, 2, 24); yield; }
-    v.gone = W.t + rnd(12, 30); if (got) a.prey = 1; else v.hop = 1; if (got) a.n.hunger = max(0, a.n.hunger - .5); note(got ? '狐狸抓到田鼠' : '田鼠跑掉'); while (abs(a.rot) > 2) { a.rot *= 1 - min(1, W.dt * 6); yield; } a.rot = 0; a.clip = 0;
+    a.dir = v.x > a.x ? 1 : -1; a.T.drop = 5; a.T.na = 20; a.T.wag = 6; yield* wait(.55); a.T.drop = 0;
+    // 跳起來用前腳壓住田鼠，嘴巴探進雪裡一下就抬起來
+    const x0 = a.x, x1 = v.x - a.dir * 26 * a.k, y0 = a.y, h = 9 + rnd(5), T = flight(h); let u = 0; note('狐狸撲雪'); spray(a.x, a.y, 5, 20);
+    while (u < 1) { u = min(1, u + W.dt / T); a.x = lerp(x0, x1, u); a.y = lerp(y0, v.y, u); a.z = 4 * u * (1 - u) * h; a.rot = lerp(16, -15, ease(u)); a.tuck = .7 * soft(sin(PI * u)); a.T.na = lerp(34, 6, u); a.T.hd = lerp(20, 50, u); a.T.tail = lerp(-6, 18, u); yield; }
+    a.z = a.tuck = 0; spray(a.x + a.dir * 24 * a.k, a.y, W.snow > .4 ? 16 : 6, 28); a.slow = 9; aim(a, a.x + a.dir * 27 * a.k, a.y + (W.snow > .4 ? 2 : 0), 62); a.T.wag = 8; const got = chance(.5), e = W.t + rnd(.35, .7); while (W.t < e || abs(a.rot) > .6) { a.rot *= 1 - min(1, W.dt * 7); yield; } a.rot = 0; a.T.wag = 0;
+    v.gone = W.t + rnd(12, 30); if (got) a.prey = 1; else v.hop = 1; if (got) a.n.hunger = max(0, a.n.hunger - .5); note(got ? '狐狸抓到田鼠' : '田鼠跑掉'); 
     if (got) { relax(a, { na: 52, hd: 4 }); yield* wait(.8); go(a, a.x + a.dir * rnd(70, 150), a.y + rnd(-12, 12), 48); yield* until(there(a), 8); aim(a, a.x + a.dir * 25 * a.k, a.y - 1, 58); yield* wait(.7); a.prey = 0; const q = W.t + 3; while (W.t < q) { a.T.chew = 1.6 * max(0, sin(W.t * 9)); yield; } } else { aim(a, a.x + a.dir * 24 * a.k, a.y, 52); a.pawTo = 1; const q = W.t + 1.6; while (W.t < q) { if (chance(W.dt * 10)) spray(a.x + a.dir * 14 * a.k, a.y, 2, 20); yield; } a.pawTo = 0; }
   }
   function* hunt(f, h) { // 狐狸潛行、追野兔；野兔急轉彎甩開
@@ -578,10 +601,10 @@
     while (W.t < end) {
       const near = far(f, h); if (near < 34 && W.t > nx) { d *= -1; nx = W.t + .8; note('急轉彎'); spray(h.x, h.y, 8, 26); } if (h.x > W.x1 + 60 || h.x < W.x0 - 60) break; if (h.x > W.x1 - 20 && d > 0 && near < 90 && chance(.02)) d = -1; if (h.x < W.x0 + 20 && d < 0 && near < 90 && chance(.02)) d = 1;
       h.goal = { x: h.x + d * 90, y: clamp(h.y + 26 * sin(W.t * 2.6 + h.seed), TOP + 2, BOT), sp: 172 }; go(f, h.x, h.y, 170);
-      if (near < 62 && W.t > nl && lu > 1) { lu = 0; nl = W.t + rnd(1.1, 2); note('狐狸飛撲'); spray(f.x, f.y, 6, 26); } if (lu <= 1) { lu += W.dt / .42; f.z = max(0, 4 * lu * (1 - lu) * 17); f.T.pitch = 20 * cos(PI * min(1, lu)); if (lu > 1) { f.z = 0; f.T.pitch = 0; d *= chance(.6) ? -1 : 1; nx = W.t + .7; spray(f.x, f.y, 14, 34); } } if (f.x < W.x0 + 35 || f.x > W.x1 - 35) f.goal = { x: h.x, y: h.y, sp: 170 }; yield;
+      if (near < 62 && W.t > nl && lu > 1) { lu = 0; nl = W.t + rnd(1.1, 2); note('狐狸飛撲'); spray(f.x, f.y, 6, 26); } if (lu <= 1) { lu += W.dt / flight(9); f.z = max(0, 4 * lu * (1 - lu) * 9); f.T.pitch = 13 * cos(PI * min(1, lu)); if (lu > 1) { f.z = 0; f.T.pitch = 0; d *= chance(.6) ? -1 : 1; nx = W.t + .7; spray(f.x, f.y, 14, 34); } } if (f.x < W.x0 + 35 || f.x > W.x1 - 35) f.goal = { x: h.x, y: h.y, sp: 170 }; yield;
     }
     f.n.tired = min(1, f.n.tired + .3);
-    if (chance(.06 + .6 * h.frail + (h.age < .2 ? .3 : 0))) { const s = h.x > (W.x0 + W.x1) / 2 ? 1 : -1, x = s > 0 ? W.x1 + 100 : W.x0 - 100, e = W.t + 9; f.z = f.T.pitch = 0; note('追出畫面'); while (W.t < e && abs(h.x - x) > 25) { h.goal = { x, y: h.y, sp: 150 }; go(f, h.x, h.y, 150); f.goal.x = h.x; yield; } if (!inView(h)) { gone(h); f.n.hunger = 0; halt(f); yield* wait(rnd(10, 18)); return; } }
+    if (chance(.0005 + .006 * h.frail + (h.age < .2 ? .002 : 0))) { const s = h.x > (W.x0 + W.x1) / 2 ? 1 : -1, x = s > 0 ? W.x1 + 100 : W.x0 - 100, e = W.t + 9; f.z = f.T.pitch = 0; note('追出畫面'); while (W.t < e && abs(h.x - x) > 25) { h.goal = { x, y: h.y, sp: 150 }; go(f, h.x, h.y, 150); f.goal.x = h.x; yield; } if (!inView(h)) { gone(h); f.n.hunger = 0; halt(f); yield* wait(rnd(10, 18)); return; } }
     note('野兔逃脫'); h.goal = { x: h.x + d * 170, y: h.y, sp: 140 }; halt(f); relax(f, { na: 44, hd: 20 }); const q = W.t + 3; while (W.t < q) { f.T.chew = 1.2 + sin(W.t * 15); yield; } f.T.chew = 0;
   }
   function* defend(m, f) { // 母鹿趕走靠近小鹿的狐狸
@@ -609,7 +632,7 @@
     for (const p of W.grass) { if (p.wait) { if (W.t > p.wait) growTuft(p); } else if (p.n <= .06 && p.old) { p.wait = W.t + rnd(6, 18); p.old = 0; } else if (!p.on && p.n < p.full) { p.n += dt * (p.old ? .008 : .05) * (1 + 2.5 * (1 - W.snow)); if (p.n > .4) p.old = 1; } if (!p.on && p.snow > 0 && p.snow < 1) p.snow = min(1, p.snow + dt * .01); if (W.snow < .5) p.snow = min(p.snow, W.snow * 2); else if (!p.snow && !p.on && W.snow > .9 && chance(dt * .012)) p.snow = .05; }
     for (const v of W.voles) { if (W.t < v.gone) { if (v.hop) { v.x += v.d * 60 * dt; if (!inView(v)) v.hop = 0; if (W.t > v.gone - 9) v.hop = 0; } continue; } v.hop = 0; if (W.t < v.still) continue; if (!v.to || abs(v.to - v.x) < 2) { v.show = 0; if (W.t > v.next) { v.to = clamp(nice(() => [v.x + rnd(-90, 90), v.y], 50)[0], W.x0 + 60, W.x1 - 60); v.next = W.t + rnd(3, 11); } } else { v.show = 1; v.d = sign(v.to - v.x); v.x += v.d * 34 * dt; } }
     for (const b of W.bits) { b.x += b.vx * dt; b.z += b.vz * dt; if (b.fog) { b.r += dt * 3; b.l -= dt * .8; } else { b.vz -= 75 * dt; b.l -= dt * 1.1; if (b.z < 0) b.l = 0; } } W.bits = W.bits.filter((b) => b.l > 0).slice(-260);
-    for (const t of W.tracks) t.l -= dt / 26; W.tracks = W.tracks.filter((t) => t.l > 0).slice(-220); for (const d of W.sheds) d.l -= dt / 150; W.sheds = W.sheds.filter((d) => d.l > 0); W.rest = W.rest.filter((r) => W.lt - r.yr < 1.2);
+    for (const t of W.tracks) t.l -= dt / 26; W.tracks = W.tracks.filter((t) => t.l > 0).slice(-220); for (const d of W.sheds) d.l -= dt / (4 * DAY); W.sheds = W.sheds.filter((d) => d.l > 0); W.rest = W.rest.filter((r) => W.t - r.t < 4.5 * DAY);
     // 鳥群：靠近同伴、保持距離、對齊方向，領頭的一直換目標
     const F = W.flock; if (W.t > F.t) { F.x = chance(.5) ? rnd(W.x0, W.x1) : pick([W.x0 - 260, W.x1 + 260]); F.y = rnd(70, 230); F.t = W.t + rnd(5, 12); }
     for (const b of W.birds) {
@@ -625,33 +648,59 @@
   };
 
   /* ---------- 開場、更新、繪製 ---------- */
-  let V = { s: 1, ox: 0, oy: 0 }, small = null;
+  let V = { s: 1, ox: 0, oy: 0, x0: 0, x1: 1920 }, veil = null;
   const populate = () => {
-    Object.assign(W, { all: [], scenes: [], bits: [], tracks: [], rest: [], sheds: [], count: {}, lt: 0, seen: 0, check: W.t, join: W.t + 20, log: [] }); const n = W.x1 - W.x0, X = () => rnd(W.x0 + 60, W.x1 - 60), Y = () => rnd(TOP + 2, BOT - 4);
+    Object.assign(W, { all: [], scenes: [], bits: [], tracks: [], rest: [], sheds: [], count: {}, need: 0, seen: 0, check: W.t, saved: W.n, log: [] }); const n = W.x1 - W.x0, X = () => rnd(W.x0 + 60, W.x1 - 60), Y = () => rnd(TOP + 2, BOT - 4);
     season(0); const D = [['大公鹿', 'bull', 'm', rnd(6, 8)], ['年輕公鹿', 'young', 'm', rnd(1.8, 2.6)], ['母鹿', 'doe', 'f', rnd(4, 7)]]; if (n > 800) D.push(['淺色母鹿', 'pale', 'f', rnd(2.6, 5)]); if (n > 1100) D.push(['深色母鹿', 'dark', 'f', rnd(5, 9)]);
     for (const [id, look, sex, age] of D) add('deer', look, sex, age, { id, x: X(), y: Y(), turn: look === 'bull' ? 2.7 : 3.3 }); const mum = W.all[2], f0 = chance(.5) ? 'm' : 'f'; const ca = since(5.3) / 12; if (ca < .9) { add('deer', looks('deer', f0), f0, ca, { id: '小鹿', mum, x: mum.x + 40, y: mum.y + 3, turn: 4 }); mum.calved = 1; mum.due = 5.3; }
-    for (const a of of('deer')) if (a.sex === 'f' && grown(a) && (W.m > 9.8 || W.m < 6.2) && !(W.m > 5 && a.calved) && (a.look !== 'doe' || W.m > 4 && W.m < 7 || chance(.5))) { a.preg = .3; if (W.m > 4.3 && W.m < 6.2) a.due = W.m + (chance(.65) ? -.02 : .5); }
-    const foxes = ['red', 'dusk'].sort(() => rnd() - .5), hares = ['brown', 'white', 'snow'].sort(() => rnd() - .5);
+    for (const a of of('deer')) if (a.sex === 'f' && grown(a) && (W.m > 9.8 || W.m < 6.2) && !(W.m > 5 && a.calved) && (a.look !== 'doe' || W.m > 4 && W.m < 7 || chance(.5))) { a.preg = .3; a.due = max(a.due, W.m < 6.2 ? W.m + rnd(.02, .4) : 0); }
+    const foxes = shuffle(['red', 'dusk']), hares = shuffle(['brown', 'white', 'snow']);
     for (let i = 0; i < (n > 800 ? 2 : 1); i++) add('fox', foxes[i], i ? 'm' : 'f', rnd(.9, 3), { x: X(), y: Y() }); for (let i = 0; i < (n > 800 ? 3 : 2); i++) add('hare', hares[i], i % 2 ? 'm' : 'f', rnd(.6, 2.2), { x: X(), y: Y() });
     const vix = of('fox').find((a) => a.sex === 'f' && grown(a)); if (vix && W.m > 1.2 && W.m < 5.2 && chance(.85)) vix.preg = .1;
     if (vix && W.m >= 5.2 && W.m < 8.6) for (let i = 0; i < (n > 800 ? 2 : 1); i++) { const sex = chance(.5) ? 'm' : 'f'; add('fox', looks('fox', sex), sex, since(3.1) / 12, { mum: vix, x: vix.x + 20 + i * 16, y: vix.y + 2 }); }
-    // 有一隻已經很老了，這次不一定會離世；冬天比較難熬
-    const elder = pick(W.all.filter((a) => a.sp !== 'fox' && !a.mum && !a.preg && grown(a) && a.id !== '母鹿' && a.id !== '年輕公鹿')); if (elder) { elder.age += max(0, Math.floor(elder.span - elder.age)); elder.span = elder.age * 1.02; if (chance(W.snow > .5 ? .6 : .4)) elder.last = W.t + rnd(70, 200); grow(elder); }
-    for (const a of of('deer')) if (a.sex === 'm' && !a.antler && grown(a) && (a.age > 4 ? W.m > 10.7 : W.m > 2.8 && W.m < 3.6)) W.sheds.push({ x: X(), y: Y(), k: depth(520) * (a.age > 4 ? 1 : .6), l: 1.6, d: 1 }); // 剛掉的角
+    // 有一隻已經很老了
+    const elder = pick(W.all.filter((a) => a.sp !== 'fox' && !a.mum && !a.preg && grown(a) && a.id !== '母鹿' && a.id !== '年輕公鹿')); if (elder) { elder.age += max(0, Math.floor(elder.span - elder.age)); elder.span = elder.age * 1.02; grow(elder); }
+    for (const a of of('deer')) if (a.sex === 'm' && !a.antler && grown(a) && (a.age > 4 ? W.m > 10.7 : W.m > 2.8 && W.m < 3.6)) W.sheds.push({ x: X(), y: Y(), k: depth(520) * (a.age > 4 ? 1 : .6), l: 1, d: 1 }); // 剛掉的角
     W.grass = Array.from({ length: Math.round(clamp(n / 130, 5, 14)) }, () => { const p = growTuft(); p.n = p.full; p.old = 1; return p; }); W.voles = Array.from({ length: n > 800 ? 4 : 2 }, () => { const [x, y] = nice(() => [X(), rnd(TOP + 8, BOT)], 55); return { x, y, gone: 0, still: 0, next: rnd(6), d: 1 }; });
     W.flock = { x: X(), y: 150, t: rnd(6) }; const bx = X(); W.birds = Array.from({ length: n > 800 ? 9 : 5 }, () => ({ x: bx + rnd(-90, 90), y: rnd(90, 190), vx: 40, vy: 0, s: rnd(99), k: rnd(.5, .78), a: 1, p: rnd(6), f: 1 }));
   };
+  /* ---------- 存檔：整個世界變成一段文字，伺服器和每台裝置都從同一段文字接下去 ---------- */
+  const pack = () => {
+    const ids = new Map(), out = [], enc = (v) => {
+      if (typeof v === 'number') return Object.is(v, -0) ? { n: '-0' } : Number.isFinite(v) ? v : { n: String(v) };
+      if (v === undefined) return { u: 1 }; if (v === null || typeof v !== 'object') return v; if (ids.has(v)) return { r: ids.get(v) };
+      const i = out.length; ids.set(v, i); out.push(0); const l = [];
+      if (Array.isArray(v)) { l.push('a'); for (const q of v) l.push(enc(q)); } else if (v instanceof Map) { l.push('m'); for (const [k, q] of v) l.push(enc(k), enc(q)); }
+      else { l.push('o'); for (const k in v) { const q = v[k]; if (typeof q === 'function' || (q && typeof q.next === 'function')) continue; l.push(k, enc(q)); } }
+      out[i] = l; return { r: i };
+    }; enc({ ...W, scenes: [], log: W.log.slice(-8), seed }); return JSON.stringify(out);
+  };
+  const unpack = (text) => {
+    const src = JSON.parse(text), out = src.map((l) => (l[0] === 'a' ? [] : l[0] === 'm' ? new Map() : {})), dec = (v) => (v === null || typeof v !== 'object' ? v : 'r' in v ? out[v.r] : 'u' in v ? undefined : Number(v.n));
+    src.forEach((l, i) => { const o = out[i]; if (l[0] === 'a') for (let j = 1; j < l.length; j++) o.push(dec(l[j])); else if (l[0] === 'm') for (let j = 1; j < l.length; j += 2) o.set(dec(l[j]), dec(l[j + 1])); else for (let j = 1; j < l.length; j += 2) o[l[j]] = dec(l[j + 1]); });
+    for (const k in W) delete W[k]; Object.assign(W, out[0]); seed = W.seed; delete W.seed; for (const a of W.all) a.re = 1;
+  };
+  // 大家都沒在互動的時候存一次；自己也從存檔重新讀，才會和後來的人完全一樣
+  let onSave = null; const seenAt = new Map();
+  const mark = (t) => { let h = 2166136261; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 16777619); return h >>> 0; };
+  const keep = () => {
+    const wait_ = W.n - W.saved < 150 * HZ; if (wait_ && (W.scenes.length || W.all.some((a) => a.scene || a.fear || a.wet || a.z || (a.dying && !a.dead) || (a.labor && a.labor === a.life)))) return;
+    for (const s of [...W.scenes]) stop(s); for (const a of W.all) { a.life = a.labor = null; a.z = a.rot = 0; a.jump = undefined; a.air = 0; if (a.scene) a.scene = null; }
+    W.saved = W.n; const t = pack(); unpack(t); seenAt.set(W.n, mark(t)); if (seenAt.size > 20) seenAt.delete(seenAt.keys().next().value); onSave?.(t, W.n);
+  };
+
   const update = (dt) => {
-    W.t += dt; W.dt = dt; season(dt); life(dt); nature(dt); react(); guard();
+    W.n++; W.t = W.n / HZ; W.dt = dt; season(dt); life(dt); nature(dt); react(); guard();
     for (const s of [...W.scenes]) { if (s.who.some((a) => a.scene !== s.name && !(s.name === '獵野兔' && a === s.who[1])) || s.gen.next().done) { stop(s); for (const a of s.who) { if (a.scene === '追逐') a.scene = null; a.busy = W.t + rnd(1, a.sp === 'deer' ? 8 : 4); } } }
     for (const a of W.all) {
-      if (a.dead) { pose(a, dt); continue; }
+      if (a.dead) { pose(a, dt); continue; } if (a.gone) continue;
       if (a.fear && W.t > a.fear) { a.fear = 0; if (!a.scene) { relax(a); halt(a); } }
-      if (!a.scene && !a.fear) { if (!a.life) { a.lie = a.shut = 0; a.life = LIFE[a.sp](a); } if (a.life.next().done) a.life = null; }
+      if (!a.scene && !a.fear) { if (!a.life) { const re = a.re; a.re = 0; a.life = a.dying ? fade(a) : a.wet ? arrive(a) : re && a.lie ? then(a, laze(a)) : re && a.food && a.sp === 'deer' ? then(a, dig(a, a.food)) : re && a.goal ? then(a, until(there(a), 12)) : LIFE[a.sp](a); if (!a.lie || !re) a.lie = a.shut = 0; } if (a.life.next().done) a.life = null; }
       needs(a, dt); a.down += clamp((a.lie || 0) - a.down, -dt / 1.5, dt / 1.5); move(a, dt); pose(a, dt);
     }
     // 不互動時不要疊在一起
-    for (const a of W.all) for (const b of W.all) if (a !== b && a.sp !== 'hare' && !a.scene && !b.scene && abs(a.x - b.x) < 50 * a.k && abs(a.y - b.y) < 7) a.y = clamp(a.y + (a.y >= b.y ? 1 : -1) * 5 * dt, TOP - 2, BOT + 2);
+    for (const a of W.all) if (a.sp !== 'hare' && !a.scene) for (const b of W.all) if (abs(a.y - b.y) < 8 && a !== b && !b.scene && abs(a.x - b.x) < 62 * a.k) a.y = clamp(a.y + (a.y >= b.y ? 1 : -1) * 5 * dt, TOP - 2, BOT + 2);
+    if (W.n - W.saved > 45 * HZ) keep();
   };
   const shadow = (x, y, w, al = 1) => { g.save(); g.translate(x, y); g.scale(1, .13); const q = g.createRadialGradient(0, 0, 0, 0, 0, w); q.addColorStop(0, `rgba(63,86,130,${.5 * al})`); q.addColorStop(1, 'rgba(63,86,130,0)'); g.fillStyle = q; g.beginPath(); g.arc(0, 0, w, 0, 7); g.fill(); g.restore(); };
   const drawAnimal = (a) => {
@@ -661,33 +710,60 @@
     g.scale(a.k, a.k);
     const go_ = a.sp === 'deer' ? drawDeer : a.sp === 'fox' ? drawFox : drawHare;
     if (!sink) go_(a); else { // 死去之後整隻一起慢慢變淡
-      const m = g, f = (W.veil ||= document.createElement('canvas')); f.width = cv.width; f.height = cv.height; g = f.getContext('2d'); g.setTransform(m.getTransform()); go_(a); g = m; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1 - ease((W.t - a.dead - 22) / 26); g.drawImage(f, 0, 0); g.restore();
+      const m = g, f = (veil ||= document.createElement('canvas')); f.width = cv.width; f.height = cv.height; g = f.getContext('2d'); g.setTransform(m.getTransform()); go_(a); g = m; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1 - ease((W.t - a.dead - 22) / 26); g.drawImage(f, 0, 0); g.restore();
     }
     g.restore();
   };
   const drawTuft = (p) => { if (p.n < .03) return; const k = depth(p.y) * 1.5; g.lineCap = 'round'; p.b.forEach(([x, h, l, w], i) => { const s = noise(W.t * .8, p.x + i) * .8; g.strokeStyle = W.blade[i % 3 ? 0 : 1]; g.lineWidth = w * k; g.beginPath(); g.moveTo(p.x + x * k, p.y); g.quadraticCurveTo(p.x + (x + l * .3) * k, p.y - h * p.n * k * .6, p.x + (x + l + s) * k, p.y - h * p.n * k); g.stroke(); if (p.fl && i % 3 === 1 && W.bloom > .05) { g.fillStyle = p.fl; g.globalAlpha = W.bloom; g.beginPath(); g.arc(p.x + (x + l + s) * k, p.y - h * p.n * k, 1.7 * k * p.n, 0, 7); g.fill(); g.globalAlpha = 1; } }); if (p.snow > 0) { g.fillStyle = '#f3f7fb'; g.globalAlpha = p.snow; g.beginPath(); g.ellipse(p.x, p.y, 10 * k, 2.6 * k, 0, 0, 7); g.fill(); g.globalAlpha = 1; } };
   const drawVole = (v) => { if (W.t < v.gone ? !v.hop : !v.show) return; const k = depth(v.y) * .95; g.save(); g.translate(v.x, v.y); g.scale(-v.d * k, k); blob([[-7, -2], [-3, -5], [3, -5.5], [7, -3], [7, 0], [-5, 0]], '#6b625f'); g.strokeStyle = '#5b5351'; g.lineWidth = .9; g.beginPath(); g.moveTo(7, -1); g.quadraticCurveTo(11, -2, 14, 0); g.stroke(); blob([[-5.4, -2.8], [-4.8, -2.2], [-4.6, -3], [-5, -3.4]], '#120d0f'); g.restore(); };
   const draw = () => {
-    const d = V.dpr; g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, V.w, V.h); g.setTransform(d * V.s, 0, 0, d * V.s, d * V.ox, d * V.oy);
+    const d = V.dpr; if (!d) return; if (V.sx !== W.x) { V.sx = W.x; window.PCKID_SEASON?.(W.x); } g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, V.w, V.h); g.setTransform(d * V.s, 0, 0, d * V.s, d * V.ox, d * V.oy);
     W.birds.forEach(drawBird); g.fillStyle = W.print; for (const t of W.tracks) { g.globalAlpha = .34 * t.l; g.beginPath(); g.ellipse(t.x, t.y, t.r * 1.5, t.r * .6, 0, 0, 7); g.fill(); } g.globalAlpha = 1;
-    const q = []; for (const t of trees) if (t.x + t.w > W.x0 - 60 && t.x - t.w < W.x1 + 60) q.push([t.y, () => { shadow(t.x, t.y - 1, t.w * .5); [t.img, t.leaf].forEach((c, i) => { g.globalAlpha = i ? 1 - W.snow : 1; if (g.globalAlpha > .01) g.drawImage(c, t.t.b[0] - 2, t.t.b[2] - 2, t.t.b[1] - t.t.b[0] + 4, t.t.b[3] - t.t.b[2] + 4); }); g.globalAlpha = 1; }]);
+    const q = []; for (const t of trees) if (t.x + t.w > V.x0 - 60 && t.x - t.w < V.x1 + 60) q.push([t.y, () => { shadow(t.x, t.y - 1, t.w * .5); [t.img, t.leaf].forEach((c, i) => { g.globalAlpha = i ? 1 - W.snow : 1; if (g.globalAlpha > .01) g.drawImage(c, t.t.b[0] - 2, t.t.b[2] - 2, t.t.b[1] - t.t.b[0] + 4, t.t.b[3] - t.t.b[2] + 4); }); g.globalAlpha = 1; }]);
     for (const r of W.rest) q.push([r.y + .8, () => drawRest(r)]); for (const d of W.sheds) q.push([d.y, () => drawShed(d)]);
-    for (const p of W.grass) q.push([p.y + .5, () => drawTuft(p)]); for (const v of W.voles) q.push([v.y, () => drawVole(v)]); for (const a of W.all) q.push([a.y, () => drawAnimal(a)]);
+    for (const p of W.grass) q.push([p.y + .5, () => drawTuft(p)]); for (const v of W.voles) q.push([v.y, () => drawVole(v)]); for (const a of W.all) if (a.x > V.x0 - 90 && a.x < V.x1 + 90) q.push([a.y, () => drawAnimal(a)]);
     q.sort((a, b) => a[0] - b[0]).forEach((z) => z[1]());
     for (const b of W.bits) { g.globalAlpha = clamp(b.l, 0, 1) * (b.fog ? .22 : .95); g.fillStyle = b.c; g.beginPath(); g.arc(b.x, b.y - b.z, b.r, 0, 7); g.fill(); } g.globalAlpha = 1;
   };
   const fit = () => {
     const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return; const dpr = min(2, window.devicePixelRatio || 1); if (V.w === w && V.h === h && V.dpr === dpr) return;
-    const s = max(w / 1920, h / 560); V = { w, h, dpr, s, ox: (w - 1920 * s) / 2, oy: h - 560 * s }; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); W.x0 = max(0, -V.ox / s); W.x1 = min(1920, (w - V.ox) / s);
+    const s = max(w / 1920, h / 560); V = { w, h, dpr, s, ox: (w - 1920 * s) / 2, oy: h - 560 * s }; cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); V.x0 = max(0, -V.ox / s); V.x1 = min(1920, (w - V.ox) / s);
     for (const t of trees) for (const [key, dark, light, al] of [['img', '#182a4b', '#dfe9f5', .92], ['leaf', '#1c3f3b', '#4f8064', .55]]) { const [x0, x1, y0, y1] = t.t.b, c = document.createElement('canvas'), z = s * dpr; c.width = Math.ceil((x1 - x0 + 4) * z); c.height = Math.ceil((y1 - y0 + 4) * z); const q = c.getContext('2d'); q.scale(c.width / (x1 - x0 + 4), c.height / (y1 - y0 + 4)); q.translate(2 - x0, 2 - y0); q.fillStyle = dark; q.fill(new Path2D(t.t.d)); q.globalAlpha = al; q.fillStyle = light; q.fill(new Path2D(t.t.s)); t[key] = c; }
-    const k = [W.x1 - W.x0 > 800, W.x1 - W.x0 > 1500].join(); if (k !== small) { small = k; populate(); for (let i = 0; i < 90; i++) update(1 / 30); }
   };
-  // 減少動態：只畫一張靜止的畫面；看不到時也不耗電
-  const calm = matchMedia('(prefers-reduced-motion: reduce)'); let on = true, last = 0, raf = 0, hold = false, cost = 0, skipOne = false;
-  const loop = (t) => { raf = 0; const dt = min(.05, (t - last) / 1000 || .016); last = t; update(dt); if (cost < 9 || (skipOne = !skipOne)) { const b = performance.now(); draw(); cost += (performance.now() - b - cost) * .05; } tick(); };
-  const tick = () => { if (!raf && on && !hold && !document.hidden && !calm.matches) raf = requestAnimationFrame(loop); };
-  const refresh = () => { fit(); draw(); tick(); };
-  new ResizeObserver(refresh).observe(cv); new IntersectionObserver(([e]) => { on = e.isIntersecting; tick(); }).observe(cv); document.addEventListener('visibilitychange', tick); calm.addEventListener('change', refresh); refresh();
+  // 開一個新的世界（伺服器第一次啟動，或連不上伺服器時自己用）
+  const create = (now, s) => { seed = s | 0; W.epoch = now; W.n = 0; W.t = 0; W.saved = 0; populate(); for (let i = 0; i < 90; i++) update(1 / HZ); };
+  // 伺服器停了很久才恢復：時間直接跳過去，年紀和病況照算
+  const leap = (n) => { for (const s_ of [...W.scenes]) stop(s_); for (const a of W.all) a.life = a.labor = null; W.n = n; W.t = n / HZ; W.saved = n - 999 * HZ; keep(); };
+  const api = { VERSION, HZ, W, get V() { return V; }, create, leap, pack, unpack, step: () => update(1 / HZ), onSave: (f) => { onSave = f; }, duel, romp, greet, hunt, mousing, bed, start, birth, fade, add, grow, season, populate, draw, make, drawAnimal, LOOK };
+  window.PCKidAnimals = api; if (!cv) return;
+
+  /* ---------- 網頁：跟著伺服器的世界走 ---------- */
+  const calm = matchMedia('(prefers-reduced-motion: reduce)'); let on = true, last = 0, raf = 0, hold = false, cost = 0, skipOne = false, alive = false, shift = 0, acc = 0, base = null, asking = false;
+  const now = () => performance.timeOrigin + performance.now() + shift, due = () => Math.floor((now() - W.epoch) * HZ / 1000);
+  const load = (d, sent) => { if (d.version !== VERSION) return false; shift = d.now - (sent + (performance.timeOrigin + performance.now() - sent) / 2); unpack(d.world); seenAt.set(W.n, mark(d.world)); alive = 'server'; acc = 0; cv.dataset.world = 'server'; return true; };
+  const alone = () => { if (alive) return; shift = 0; create(Date.now() - 1500, Date.now() | 0); alive = 'local'; cv.dataset.world = 'local'; };
+  const ask = async () => {
+    if (!base || asking || hold) return; asking = true;
+    try {
+      const sent = performance.timeOrigin + performance.now(), r = await fetch(`${base}/api/pckid/world`, { headers: { 'ngrok-skip-browser-warning': '1' } }), d = await r.json(); if (!r.ok || !d.world) throw 0;
+      // 已經和伺服器一樣就不用重讀
+      if (alive !== 'server' || seenAt.get(d.n) !== mark(d.world)) { if (alive === 'server' && d.n > W.n && d.epoch === W.epoch && due() - W.n < 2 * HZ) shift = d.now - (sent + (performance.timeOrigin + performance.now() - sent) / 2); else if (!load(d, sent)) alone(); }
+    } catch { alone(); } finally { asking = false; tick(); }
+  };
+  // 落後時先趕上進度，趕上之前不畫
+  const loop = (t) => {
+    raf = 0; if (!alive) return; const el = min(.25, (t - last) / 1000 || 0); last = t; const gap = due() - W.n;
+    if (gap > 600 * HZ && alive === 'server') { ask(); return void setTimeout(tick, 1500); } if (gap > 600 * HZ) leap(due());
+    if (gap > 20) { const e = performance.now() + 40; while (W.n < due() && performance.now() < e) update(1 / HZ); acc = 0; if (due() - W.n > 20) return tick(); }
+    else { acc += el * HZ; let k = Math.floor(acc + .5); acc -= k; if (gap > 6) k++; else if (gap < -6) k = max(0, k - 1); for (let i = 0; i < k; i++) update(1 / HZ); }
+    if (cost < 9 || (skipOne = !skipOne)) { const b = performance.now(); draw(); cost += (performance.now() - b - cost) * .05; } if (calm.matches) return; tick();
+  };
+  const tick = () => { if (!raf && on && !hold && !document.hidden) raf = requestAnimationFrame(loop); };
+  const refresh = () => { fit(); if (alive) draw(); tick(); };
+  new ResizeObserver(refresh).observe(cv); new IntersectionObserver(([e]) => { on = e.isIntersecting; if (!calm.matches) tick(); }).observe(cv); document.addEventListener('visibilitychange', () => { last = 0; if (!calm.matches) tick(); }); calm.addEventListener('change', refresh); fit();
+  // app.js 找到伺服器後會通知；太久找不到就先自己演
+  const meet = () => { if (window.PCKID_SERVER) { base = window.PCKID_SERVER; ask(); } else if (window.PCKID_SERVER === null) { alone(); tick(); } };
+  window.addEventListener('pckid-server', meet); meet(); setTimeout(() => { if (!alive) { alone(); tick(); } }, 9000); setInterval(() => { if (!document.hidden && on) ask(); }, 9e5);
   // 測試用：暫停、快轉、指定互動
-  window.PCKidAnimals = { W, duel, romp, greet, hunt, mousing, bed, start, birth, fade, add, grow, season, YEAR, hold: (v) => { hold = v; cancelAnimationFrame(raf); raf = 0; tick(); }, skip: (s, fps = 60, show = true) => { for (let i = 0; i < Math.round(s * fps); i++) update(1 / fps); if (show) draw(); }, populate, draw, make, drawAnimal, LOOK };
+  Object.assign(api, { ask, due, seenAt, mark, hold: (v) => { hold = v; cancelAnimationFrame(raf); raf = 0; tick(); }, skip: (sec, fps = 60, show = true) => { for (let i = 0; i < Math.round(sec * HZ); i++) update(1 / HZ); if (show) draw(); } });
 })();
